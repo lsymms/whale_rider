@@ -25,15 +25,15 @@ Last updated: 2026-09-16
 - Added the requested chain presentation: expiry-date groups are ascending, contracts are ordered by strike within each group, Calls are displayed on the left, and Puts on the right. Committed in `158d447` (`Sort option chain by expiry and strike`); Telegram accepted the update (message ID 43).
 - Removed the local 500-contract option-chain cap. Every contract returned in Webull's response page is now retained; a 501-contract regression case passes.
 - Committed the cap removal in `49b72d5` (`Remove option chain result cap`) and sent its Telegram update (accepted message ID 44).
+- Updated the regression runner to mirror both executable source/tests and dependencies to the host-local filesystem. The complete run passed 13 frontend tests, a frontend production build, 112 Python tests, documentation validation, and 11 JavaScript contract cases.
 
 ## In Progress
 
 - No implementation work is currently in progress.
 
-## Blockers
+## Test Runner Note
 
-- The frontend dependency installation is incomplete in this environment. `vitest` and `tsc` are unavailable, and `npm ci` / `npm install` currently hang during initialization.
-- The standard pytest runner also hangs in this environment. Focused backend tests were executed directly as a fallback; this does not replace a clean full pytest run.
+- The mapped workspace can be unreliable for Python imports and npm native modules. Run `scripts/run-regression.ps1`, which mirrors executable source and dependencies to `%LOCALAPPDATA%\WhaleRider\regression` before executing the full suite. Do not treat direct mapped-workspace test execution as the release gate.
 
 ## Remaining Work
 

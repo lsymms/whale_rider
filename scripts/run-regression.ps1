@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $hostRoot = Join-Path $env:LOCALAPPDATA "WhaleRider\regression"
 $pythonDeps = Join-Path $hostRoot "python-deps"
-$frontendMirror = Join-Path $hostRoot "frontend"
+$sourceMirror = Join-Path $hostRoot "source"
 $python = Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
 
 if (-not (Test-Path -LiteralPath $python)) {
@@ -22,18 +22,18 @@ if (-not $SkipDependencyInstall -or -not (Test-Path -LiteralPath (Join-Path $pyt
     if ($LASTEXITCODE -ne 0) { throw "Host-local Python dependency installation failed." }
 }
 
-# npm/rollup can fail when native modules run from an SMB-mapped workspace. Mirror
-# only source and lockfiles to the host; node_modules and dist are always local.
-if (Test-Path -LiteralPath $frontendMirror) { Remove-Item -LiteralPath $frontendMirror -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $frontendMirror | Out-Null
-$frontendSource = Join-Path $repoRoot "frontend"
+# Python imports and npm native modules can both stall or fail when executed from
+# an SMB-mapped workspace. Mirror the executable source, tests, and lockfiles to
+# the host; dependencies and build output are always host-local.
+if (Test-Path -LiteralPath $sourceMirror) { Remove-Item -LiteralPath $sourceMirror -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $sourceMirror | Out-Null
 # Invoke directly so paths containing spaces remain separate process arguments.
-& robocopy.exe $frontendSource $frontendMirror /E /XD node_modules dist /NFL /NDL /NJH /NJS
-if ($LASTEXITCODE -gt 7) { throw "Frontend mirror failed with robocopy exit code $LASTEXITCODE." }
+& robocopy.exe $repoRoot $sourceMirror /E /XD .git .venv .pytest_cache node_modules dist runtime data uploads screenshots backups logs /NFL /NDL /NJH /NJS
+if ($LASTEXITCODE -gt 7) { throw "Host-local source mirror failed with robocopy exit code $LASTEXITCODE." }
 
 $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
 if ($null -eq $npm) { throw "npm.cmd was not found. Install Node.js 20+." }
-Push-Location $frontendMirror
+Push-Location (Join-Path $sourceMirror "frontend")
 try {
     & $npm.Source ci --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
@@ -45,8 +45,8 @@ try {
     Pop-Location
 }
 
-$env:PYTHONPATH = "$repoRoot;$pythonDeps" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
-Push-Location $repoRoot
+$env:PYTHONPATH = "$sourceMirror;$pythonDeps" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
+Push-Location $sourceMirror
 try {
     & $python -m pytest tests/unit tests/replay tests/e2e -q
     if ($LASTEXITCODE -ne 0) { throw "Python regression tests failed." }
@@ -56,8 +56,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Standalone contract validation failed." }
 } finally {
     Pop-Location
-    if (-not $KeepFrontendMirror -and (Test-Path -LiteralPath $frontendMirror)) {
-        Remove-Item -LiteralPath $frontendMirror -Recurse -Force
+    if (-not $KeepFrontendMirror -and (Test-Path -LiteralPath $sourceMirror)) {
+        Remove-Item -LiteralPath $sourceMirror -Recurse -Force
     }
 }
 Write-Host "PASS: host-local regression completed."

@@ -24,14 +24,14 @@ Run from PowerShell:
 ./scripts/run-regression.ps1
 ```
 
-The runner installs Python packages in `%LOCALAPPDATA%\WhaleRider\regression\python-deps`, mirrors `frontend/` to `%LOCALAPPDATA%\WhaleRider\regression\frontend`, and runs `npm ci`, frontend tests/build, Python unit/replay/e2e tests, design validation, and JavaScript contract tests. This avoids using Python or npm dependency trees from the mapped workspace. Use `-KeepFrontendMirror` to retain the local UI build for inspection. The runner does not load `.env`, call Webull/OpenRouter, or send Telegram messages.
+The runner installs Python packages in `%LOCALAPPDATA%\WhaleRider\regression\python-deps`, mirrors the executable source and tests to `%LOCALAPPDATA%\WhaleRider\regression\source`, and runs `npm ci`, frontend tests/build, Python unit/replay/e2e tests, design validation, and JavaScript contract tests there. This avoids mapped-workspace filesystem behavior for both Python imports and npm native modules. Use `-KeepFrontendMirror` to retain the host-local source mirror and UI build for inspection. The runner does not load `.env`, call Webull/OpenRouter, or send Telegram messages.
 
 ## Evidence recorded in this change
 
 - Static source compilation and focused fake-adapter/domain tests passed while implementing each component.
 - The production Webull probe was a read-only endpoint check. Its redacted result establishes that the stock and option snapshot requests completed; it did not ingest a live event, send Telegram, or submit a brokerage order.
-- The full regression runner is supplied but its clean output should be retained before any local operator acceptance.
-- The previous mapped-workspace virtual environment was unsuitable for dependable dependency execution: pytest was absent and package/import commands stalled. The new host-local runner addresses that environment issue.
+- On September 16, 2026, the host-local runner passed 13 frontend tests, the production frontend build, 112 Python unit/replay/e2e tests, documentation validation, and 11 JavaScript contract cases. Retain fresh output before any local operator acceptance.
+- The previous mapped-workspace virtual environment was unsuitable for dependable dependency execution: pytest was absent and package/import commands stalled. The host-local source and dependency mirror addresses that environment issue.
 
 ## Required before an operator release
 
