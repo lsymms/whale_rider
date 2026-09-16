@@ -115,11 +115,28 @@ async def stop_ingestion(request: Request) -> dict[str, object]:
     return service(request).stop_ingestion()
 
 
+@router.get("/market/biggest-trades")
+async def biggest_trades(request: Request, ticker: str | None = None, asset_type: str | None = None, limit: int = 20) -> dict[str, object]:
+    try:
+        return service(request).biggest_trades(ticker, asset_type, limit)
+    except ValueError as error:
+        raise failure(error) from error
+
+
 @router.get("/option-contracts")
-async def option_contracts(underlying: str, request: Request) -> dict[str, object]:
+async def option_contracts(underlying: str, request: Request, expiry: str | None = None) -> dict[str, object]:
     """Explicit, read-only option-chain selection; no order endpoint is reachable."""
     try:
-        return service(request).option_contracts(underlying)
+        return service(request).option_contracts(underlying, expiry)
+    except ValueError as error:
+        raise failure(error) from error
+
+
+@router.get("/option-expirations")
+async def option_expirations(underlying: str, request: Request) -> dict[str, object]:
+    """List available expiration dates without sending the contract rows to the browser."""
+    try:
+        return service(request).option_expirations(underlying)
     except ValueError as error:
         raise failure(error) from error
 

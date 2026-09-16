@@ -10,8 +10,9 @@ from backend.domain.positions import ImportRow, ImportSource, Position, Position
 from backend.domain.risk import calculate_exposure
 from backend.workers.capabilities import CapabilityProbeRunner
 from backend.workers.ingestion import OptionContract
+from backend.domain.market import EventKind, Journal
 from backend.workers.ingestion_lifecycle import IngestionLifecycle
-from backend.adapters.webull.contracts import WebullOptionContractLookup
+from backend.adapters.webull.contracts import OptionContractChoice, WebullOptionContractLookup
 from backend.adapters.webull.probe import WebullClient, WebullCredentials
 
 
@@ -33,13 +34,18 @@ class ImportDraft:
 class LocalApiService:
     """A side-effect-free facade: no Webull, AI, or Telegram calls are made here."""
 
-    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None, contract_lookup: WebullOptionContractLookup | None = None) -> None:
+    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None, contract_lookup: WebullOptionContractLookup | None = None, journal: Journal | None = None) -> None:
         self._snapshots: dict[str, PositionSnapshot] = {}
         self._drafts: dict[str, ImportDraft] = {}
         self._capability_runner = capability_runner or CapabilityProbeRunner()
         self._capability_report: dict[str, object] | None = None
         self._ingestion = ingestion or IngestionLifecycle()
+        self._journal = journal
         self._contract_lookup = contract_lookup
+        # The provider's contract-list endpoint returns an underlying's entire
+        # static inventory. Retain that inventory locally so opening several
+        # expiries does not repeat that provider request.
+        self._option_chain_cache: dict[str, tuple[OptionContractChoice, ...]] = {}
 
     def capabilities(self) -> dict[str, object]:
         if self._capability_report is not None:
@@ -59,20 +65,85 @@ class LocalApiService:
         return self._capability_report
 
     def ingestion_status(self) -> dict[str, object]:
-        return self._ingestion.status().view()
+        status = self._ingestion.status()
+        view = status.view()
+        now = utc_now()
+        view["stock"] = self._feed_view(status.last_stock, status.stock_last_activity_at, status.last_failure, now, "stock", status.state == "running")
+        view["options"] = self._feed_view(status.last_options, status.options_last_activity_at, status.last_failure, now, "options", status.state == "running")
+        return view
+
+    @staticmethod
+    def _feed_view(raw: dict[str, object] | None, activity_at: datetime | None, failure: str | None, now: datetime, source: str, running: bool) -> dict[str, object]:
+        values = raw or {}
+        failed = bool(failure and failure.startswith(f"{source}:"))
+        active = activity_at is not None
+        state = "unavailable" if not running or failed else "healthy" if active else "degraded"
+        freshness = max(0, round((now - activity_at).total_seconds(), 1)) if activity_at else None
+        return {
+            "state": state,
+            "last_event_at": activity_at.isoformat() if activity_at else None,
+            "freshness_seconds": freshness,
+            "reconnects": int(values.get("reconnect_required", False)),
+            "duplicates": int(values.get("deduplicated_events", 0)),
+            "gaps": int(values.get("gaps_recorded", 0)),
+            "requested_contracts": int(values.get("requested_contracts", 0)),
+            "polled_contracts": int(values.get("polled_contracts", 0)),
+            "effective_cycle_seconds": values.get("effective_cycle_seconds"),
+        }
+
+    def biggest_trades(self, ticker: str | None = None, asset_type: str | None = None, limit: int = 20) -> dict[str, object]:
+        status = self._ingestion.status()
+        watched = status.stock_symbols
+        selected = ticker.strip().upper() if ticker else None
+        if selected is not None and selected not in watched:
+            raise ValueError("ticker must be in the watched stock list")
+        if limit < 1 or limit > 20:
+            raise ValueError("limit must be between 1 and 20")
+        if asset_type not in {None, "stock", "option"}:
+            raise ValueError("asset_type must be stock or option")
+        journal = self._journal or getattr(self._ingestion.operations, "journal", None)
+        entries = () if journal is None else journal.replay()
+        rows = [event for event in entries if event.kind is EventKind.EXECUTION and event.underlying in watched and (selected is None or event.underlying == selected) and (asset_type is None or event.asset_type == asset_type) and event.notional is not None]
+        rows.sort(key=lambda event: (event.notional or Decimal("0"), event.event_time), reverse=True)
+        return {"watched_tickers": list(watched), "ticker": selected, "asset_type": asset_type, "trades": [
+            {"id": str(event.offset), "ticker": event.underlying, "instrument": event.instrument_id, "asset_type": event.asset_type,
+             "quantity": decimal_text(event.quantity), "price": decimal_text(event.price), "notional": decimal_text(event.notional),
+             "observed_at": event.event_time.isoformat(), "source_mode": str(event.provenance.source_mode)}
+            for event in rows[:limit]
+        ]}
 
     def start_ingestion(self, stock_symbols: list[str], option_contracts: list[dict[str, object]]) -> dict[str, object]:
         contracts = [OptionContract(required_text(value, "instrument_id"), required_text(value, "underlying")) for value in option_contracts]
-        return self._ingestion.start_continuously(stock_symbols, contracts).view()
+        self._ingestion.start_continuously(stock_symbols, contracts)
+        return self.ingestion_status()
 
     def stop_ingestion(self) -> dict[str, object]:
-        return self._ingestion.stop().view()
+        self._ingestion.stop()
+        return self.ingestion_status()
 
-    def option_contracts(self, underlying: str) -> dict[str, object]:
+    def option_expirations(self, underlying: str) -> dict[str, object]:
+        symbol, choices = self._option_chain(underlying)
+        return {"underlying": symbol, "expirations": sorted({choice.expiry for choice in choices if choice.expiry is not None})}
+
+    def option_contracts(self, underlying: str, expiry: str | None = None) -> dict[str, object]:
+        symbol, choices = self._option_chain(underlying)
+        if expiry is not None:
+            try:
+                requested_expiry = datetime.strptime(expiry, "%Y-%m-%d").date().isoformat()
+            except ValueError as error:
+                raise ValueError("expiry must use YYYY-MM-DD") from error
+            choices = tuple(choice for choice in choices if choice.expiry == requested_expiry)
+        return {"underlying": symbol, "contracts": [choice.as_dict() for choice in choices]}
+
+    def _option_chain(self, underlying: str) -> tuple[str, tuple[OptionContractChoice, ...]]:
+        symbol = underlying.strip().upper()
+        if symbol in self._option_chain_cache:
+            return symbol, self._option_chain_cache[symbol]
         if self._contract_lookup is None:
             self._contract_lookup = WebullOptionContractLookup(WebullClient(WebullCredentials.from_local_env()))
-        choices = self._contract_lookup.list(underlying)
-        return {"underlying": underlying.strip().upper(), "contracts": [choice.as_dict() for choice in choices]}
+        choices = self._contract_lookup.list(symbol)
+        self._option_chain_cache[symbol] = choices
+        return symbol, choices
 
     def current_snapshot(self, account_id: str) -> PositionSnapshot:
         try:

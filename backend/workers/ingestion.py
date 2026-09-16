@@ -113,6 +113,11 @@ class IngestionWorker:
     def __init__(self, stock_stream: StockTickStream, option_scheduler: OptionTickScheduler) -> None:
         self.stock_stream, self.option_scheduler = stock_stream, option_scheduler
 
+    @property
+    def journal(self) -> Journal:
+        """The shared, normalized read-only event journal for this worker."""
+        return self.stock_stream._journal
+
     def consume_stock_batch(self, symbols: Sequence[str], max_messages: int):
         return self.stock_stream.consume(symbols, max_messages=max_messages)
 

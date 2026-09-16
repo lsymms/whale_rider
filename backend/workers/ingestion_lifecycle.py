@@ -52,6 +52,11 @@ class IngestionLifecycle:
         with self._lock:
             return self._status
 
+    @property
+    def operations(self) -> IngestionOperations | None:
+        """Read-only access for local reporting surfaces."""
+        return self._operations
+
     def start(self, stock_symbols: Sequence[str], option_contracts: Sequence[OptionContract]) -> IngestionStatus:
         if self._operations is None:
             raise ValueError("ingestion operations are not configured")

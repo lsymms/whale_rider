@@ -39,7 +39,7 @@ def create_app(
                 operations = build_live_operations()
             except WebullConfigurationError:
                 operations = None
-        app.state.local_api = LocalApiService(ingestion=IngestionLifecycle(operations))
+        app.state.local_api = LocalApiService(ingestion=IngestionLifecycle(operations), journal=getattr(operations, "journal", None))
         yield
 
     app = FastAPI(title="Whale Rider", version="0.1.0", lifespan=lifespan)

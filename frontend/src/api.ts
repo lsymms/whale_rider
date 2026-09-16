@@ -107,6 +107,9 @@ export interface FeedActivity {
   gaps: number | null;
   /** A provider-reported symbol, retained only after strict client-side validation. */
   invalidSymbol: string | null;
+  requestedContracts?: number | null;
+  polledContracts?: number | null;
+  effectiveCycleSeconds?: number | null;
 }
 export interface IngestionStatus {
   state: "running" | "stopped" | "unknown";
@@ -117,6 +120,11 @@ export interface IngestionStatus {
   stock: FeedActivity;
   options: FeedActivity;
 }
+export interface BiggestTrade {
+  id: string; ticker: string; instrument: string; asset_type: "stock" | "option";
+  quantity: string | null; price: string | null; notional: string | null; observed_at: string; source_mode: string;
+}
+export interface BiggestTradesResponse { watched_tickers: string[]; ticker: string | null; asset_type: "stock" | "option" | null; trades: BiggestTrade[] }
 export interface OptionContractInput { instrument_id: string; underlying: string }
 export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
 
@@ -142,7 +150,13 @@ export const localApi = {
   ingestionStatus: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionStatus(fetcher, base),
   startIngestion: (stockSymbols: string[], optionContracts: OptionContractInput[] = [], fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/start", { stock_symbols: stockSymbols, option_contracts: optionContracts }, fetcher, base),
   stopIngestion: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/stop", undefined, fetcher, base),
+  biggestTrades: (ticker?: string, assetType?: "stock" | "option", fetcher: FetchLike = fetch, base = localApiBase()) => {
+    const query = new URLSearchParams(); if (ticker) query.set("ticker", ticker); if (assetType) query.set("asset_type", assetType);
+    return requestJson<BiggestTradesResponse>(`/market/biggest-trades${query.size ? `?${query.toString()}` : ""}`, "GET", undefined, fetcher, base);
+  },
+  optionExpirations: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; expirations: string[] }>(`/option-expirations?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
   optionContracts: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
+  optionContractsForExpiry: (underlying: string, expiry: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}&expiry=${encodeURIComponent(expiry)}`, "GET", undefined, fetcher, base),
 };
 
 function safeCapability(value: unknown): ProbeCapability {
@@ -191,13 +205,20 @@ function safeFeedActivity(value: unknown): FeedActivity {
   const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const state = raw.state === "healthy" || raw.state === "degraded" || raw.state === "unavailable" ? raw.state : "unknown";
   const number = (item: unknown) => typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;
-  return {
+  const activity: FeedActivity = {
     state,
     lastEventAt: safeTimestamp(raw.last_event_at ?? raw.lastEventAt),
     freshnessSeconds: number(raw.freshness_seconds ?? raw.freshnessSeconds),
     reconnects: number(raw.reconnects), duplicates: number(raw.duplicates), gaps: number(raw.gaps),
     invalidSymbol: safeMarketSymbol(raw.invalid_symbol ?? raw.invalidSymbol),
   };
+  const requestedContracts = number(raw.requested_contracts ?? raw.requestedContracts);
+  const polledContracts = number(raw.polled_contracts ?? raw.polledContracts);
+  const effectiveCycleSeconds = number(raw.effective_cycle_seconds ?? raw.effectiveCycleSeconds);
+  if (requestedContracts !== null) activity.requestedContracts = requestedContracts;
+  if (polledContracts !== null) activity.polledContracts = polledContracts;
+  if (effectiveCycleSeconds !== null) activity.effectiveCycleSeconds = effectiveCycleSeconds;
+  return activity;
 }
 function safeIngestionStatus(value: unknown): IngestionStatus {
   if (!value || typeof value !== "object") throw new Error("Ingestion returned an invalid status.");
