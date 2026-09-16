@@ -134,7 +134,7 @@ function Overview({ setPage, live, connections }: { setPage: (page: Page) => voi
           <article className="card"><div className="card-header"><h2>Local status</h2></div>{connections.map((item) => <HealthRow key={item.name} item={item} />)}</article>
         </aside>
       </section>
-      {live && <BiggestTrades />}
+      <BiggestTrades />
     </>
   );
 }
