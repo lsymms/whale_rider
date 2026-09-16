@@ -25,7 +25,7 @@ Last updated: 2026-09-16
 
 ## In Progress
 
-- No implementation work is currently in progress.
+- Commit the verified chain presentation update and send its Telegram update.
 
 ## Blockers
 

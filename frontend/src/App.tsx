@@ -23,6 +23,24 @@ const pages: Page[] = ["Overview", "Alert rules", "Positions", "Suggestions", "H
 const accountId = "demo";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The local API request failed.";
 
+function sortedChain(contracts: OptionContractChoice[]) {
+  return [...contracts].sort((left, right) => {
+    const expiry = (left.expiry ?? "9999-12-31").localeCompare(right.expiry ?? "9999-12-31");
+    if (expiry) return expiry;
+    const strike = (Number.parseFloat(left.strike ?? "Infinity") || Infinity) - (Number.parseFloat(right.strike ?? "Infinity") || Infinity);
+    return strike || left.instrument_id.localeCompare(right.instrument_id);
+  });
+}
+
+function OptionChain({ contracts, disabled, select }: { contracts: OptionContractChoice[]; disabled: boolean; select: (choice: OptionContractChoice) => void }) {
+  const byExpiry = new Map<string, OptionContractChoice[]>();
+  for (const contract of sortedChain(contracts)) {
+    const expiry = contract.expiry ?? "Expiry unavailable";
+    byExpiry.set(expiry, [...(byExpiry.get(expiry) ?? []), contract]);
+  }
+  return <div className="option-chain" aria-label="Listed Webull option chain">{[...byExpiry].map(([expiry, rows]) => <section className="chain-expiry" key={expiry}><h3>{expiry}</h3><div className="chain-columns"><div><h4>Calls</h4>{rows.filter((item) => item.right === "CALL").map((item) => <button className="chain-contract call" type="button" disabled={disabled} key={item.instrument_id} onClick={() => select(item)}><strong>{item.strike ?? "—"}</strong><span>{item.instrument_id}</span></button>)}</div><div><h4>Puts</h4>{rows.filter((item) => item.right === "PUT").map((item) => <button className="chain-contract put" type="button" disabled={disabled} key={item.instrument_id} onClick={() => select(item)}><strong>{item.strike ?? "—"}</strong><span>{item.instrument_id}</span></button>)}</div></div></section>)}</div>;
+}
+
 function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "good" | "warn" | "bad" }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
@@ -259,7 +277,6 @@ function Settings() {
   const [symbols, setSymbols] = useState("NVDA");
   const [chainUnderlying, setChainUnderlying] = useState("NVDA");
   const [chain, setChain] = useState<OptionContractChoice[]>([]);
-  const [selectedContract, setSelectedContract] = useState("");
   const [chainBusy, setChainBusy] = useState(false);
   const [contracts, setContracts] = useState<OptionContractInput[]>([]);
   const [message, setMessage] = useState<Notice>(null);
@@ -297,20 +314,18 @@ function Settings() {
     setChainBusy(true);
     try {
       const result = await localApi.optionContracts(chainUnderlying.trim().toUpperCase());
-      setChain(result.contracts); setSelectedContract("");
+      setChain(result.contracts);
       setMessage({ tone: "good", text: `${result.contracts.length} listed Webull contracts loaded for ${result.underlying}.` });
     } catch (error) { setChain([]); setMessage({ tone: "bad", text: errorText(error) }); }
     finally { setChainBusy(false); }
   }
 
-  function addContract() {
-    const choice = chain.find((item) => item.instrument_id === selectedContract);
-    if (!choice) { setMessage({ tone: "warn", text: "Load a chain and choose a listed contract." }); return; }
+  function addContract(choice: OptionContractChoice) {
     const instrumentId = choice.instrument_id;
     const underlying = choice.underlying;
     if (contracts.some((item) => item.instrument_id === instrumentId)) { setMessage({ tone: "warn", text: "That option contract is already selected." }); return; }
     setContracts((items) => [...items, { instrument_id: instrumentId, underlying }]);
-    setSelectedContract("");
+    setMessage({ tone: "good", text: `${instrumentId} added to the selected monitoring scope.` });
   }
 
   return (
@@ -327,7 +342,7 @@ function Settings() {
         <div className="option-picker">
           <div><label className="field-label" htmlFor="chain-underlying">Option chain</label><p className="muted-copy">Load currently listed, exact Webull contract IDs. The app never invents an option symbol and polls only your selected contracts.</p></div>
           <div className="contract-fields"><input id="chain-underlying" className="text-input underlying-input" aria-label="Option-chain underlying" placeholder="Underlying" value={chainUnderlying} onChange={(event) => setChainUnderlying(event.target.value)} disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} onClick={() => void loadChain()}>{chainBusy ? "Loading…" : "Load chain"}</button></div>
-          {chain.length > 0 && <div className="contract-fields"><select className="text-input" aria-label="Listed Webull option contract" value={selectedContract} onChange={(event) => setSelectedContract(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"}><option value="">Choose a listed contract</option>{chain.map((contract) => <option key={contract.instrument_id} value={contract.instrument_id}>{contract.instrument_id} — {contract.expiry ?? "expiry unknown"} {contract.right ?? ""} {contract.strike ?? ""}</option>)}</select><button className="quiet" type="button" disabled={!selectedContract || ingestionBusy || ingestion?.state === "running"} onClick={addContract}>Add contract</button></div>}
+          {chain.length > 0 && <OptionChain contracts={chain} disabled={ingestionBusy || ingestion?.state === "running"} select={addContract} />}
           {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || ingestion?.state === "running"} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
         </div>
         <div className="action-row"><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button>{ingestion?.state === "running" ? <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(false)}>Stop ingestion</button> : <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(true)}>Start ingestion</button>}</div>
