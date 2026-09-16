@@ -27,6 +27,7 @@ _SUBSCRIPTION_CODES = {"MARKET_DATA_NOT_SUBSCRIBED", "NOT_SUBSCRIBED", "OPRA_NOT
 _TOKEN_CODES = {"INVALID_TOKEN", "TOKEN_EXPIRED", "TOKEN_INVALID"}
 _AUTH_CODES = {"INVALID_APP_KEY", "INVALID_SIGNATURE", "UNAUTHORIZED"}
 _SAFE_OPTION_SYMBOL = re.compile(r"^[A-Z0-9._-]{1,64}$")
+DEFAULT_CAPABILITY_OPTION_SYMBOL = "NVDA280121C00340000"
 
 
 class WebullConfigurationError(ValueError):
@@ -238,7 +239,7 @@ class CapabilityProbe:
         self.client = client
         self._now = now or (lambda: datetime.now(UTC))
 
-    def run(self, option_symbol: str = "AAPL") -> ProbeReport:
+    def run(self, option_symbol: str = DEFAULT_CAPABILITY_OPTION_SYMBOL) -> ProbeReport:
         requested_symbol = _safe_option_symbol(option_symbol)
         account = self._request("/openapi/account/list")
         capabilities: dict[str, Capability] = {

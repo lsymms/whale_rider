@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$OptionSymbol = "AAPL"
+    [string]$OptionSymbol = "NVDA280121C00340000"
 )
 
 $ErrorActionPreference = "Stop"

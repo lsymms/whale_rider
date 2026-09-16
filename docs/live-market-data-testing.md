@@ -43,10 +43,10 @@ The Settings page intentionally shows only states, sanitized provider codes, and
 Run the read-only probe with a real, currently listed option contract:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/probe-webull.ps1 -OptionSymbol AAPL260918C00200000
+powershell -ExecutionPolicy Bypass -File scripts/probe-webull.ps1 -OptionSymbol NVDA280121C00340000
 ```
 
-Replace `AAPL260918C00200000` with a valid option contract from the Webull OpenAPI format you want Whale Rider to monitor. The probe prints redacted JSON. A healthy entitlement check has:
+Replace `NVDA280121C00340000` with a valid option contract from the Webull OpenAPI format you want Whale Rider to monitor. The probe prints redacted JSON. A healthy entitlement check has:
 
 - `capabilities.authentication.state` = `verified`
 - `capabilities.account_read.state` = `verified`

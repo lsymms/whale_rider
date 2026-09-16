@@ -11,7 +11,7 @@ The production read-only probe completed stock and option snapshot checks on Sep
 Use a production token and an exact listed option symbol from the operator contract catalog. Do not use an underlying such as `AAPL` as proof of OPRA contract access.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/check-webull-entitlements.ps1 -OptionSymbol AAPL260918C00200000
+powershell -ExecutionPolicy Bypass -File scripts/check-webull-entitlements.ps1 -OptionSymbol NVDA280121C00340000
 ```
 
 The wrapper calls the existing allowlisted probe only: `GET /openapi/account/list`, one US-stock snapshot, and one US-option snapshot. It prints a minimal JSON summary with `nasdaq_basic_or_totalview` and `opra_realtime_nondisplay` states. It suppresses raw output and never prints `.env` values, account identifiers, provider payloads, access tokens, or secrets.

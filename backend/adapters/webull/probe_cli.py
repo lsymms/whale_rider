@@ -4,12 +4,12 @@ from __future__ import annotations
 import json
 import argparse
 
-from .probe import CapabilityProbe, WebullClient, WebullCredentials
+from .probe import DEFAULT_CAPABILITY_OPTION_SYMBOL, CapabilityProbe, WebullClient, WebullCredentials
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the redacted Webull read-only capability probe.")
-    parser.add_argument("--option-symbol", default="AAPL", help="A valid option contract symbol or ID from Webull (default: AAPL, which only checks endpoint reachability).")
+    parser.add_argument("--option-symbol", default=DEFAULT_CAPABILITY_OPTION_SYMBOL, help=f"A valid option contract symbol or ID from Webull (default: {DEFAULT_CAPABILITY_OPTION_SYMBOL}).")
     args = parser.parse_args()
     credentials = WebullCredentials.from_local_env()
     report = CapabilityProbe(WebullClient(credentials)).run(option_symbol=args.option_symbol)
