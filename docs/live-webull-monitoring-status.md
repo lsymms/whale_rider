@@ -21,7 +21,7 @@ Last updated: 2026-09-16
 
 ## In Progress
 
-- No implementation work is currently in progress.
+- No implementation work is currently in progress. On 2026-09-16, direct discovery was confirmed unavailable by design: the read-only client has no option-chain endpoint and does not synthesize provider contract identifiers.
 
 ## Blockers
 
