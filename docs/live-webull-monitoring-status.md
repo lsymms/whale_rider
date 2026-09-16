@@ -21,10 +21,11 @@ Last updated: 2026-09-16
 - Verified the official read-only option-chain endpoint on 2026-09-16: `GET /trading/instruments/options/contracts/list` returned listed NVDA contracts using the configured production credentials. The local picker uses only provider-returned IDs and minimal static contract metadata.
 - Re-ran the redacted capability probe with a provider-returned contract ID. Authentication, account read, stock snapshot, and option snapshot all returned HTTP 200 / `verified`.
 - Passed the host-local regression after adding the option-chain picker: 11 frontend tests, frontend production build, 108 Python tests, documentation validation, and 11 JavaScript contract cases.
+- Committed the option-chain picker in `7a1072d` (`Add Webull option chain picker`) and sent its Telegram update (accepted message ID 42).
 
 ## In Progress
 
-- Commit the verified option-chain picker and send its Telegram update.
+- No implementation work is currently in progress.
 
 ## Blockers
 
