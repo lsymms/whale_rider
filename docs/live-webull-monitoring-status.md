@@ -24,10 +24,11 @@ Last updated: 2026-09-16
 - Committed the option-chain picker in `7a1072d` (`Add Webull option chain picker`) and sent its Telegram update (accepted message ID 42).
 - Added the requested chain presentation: expiry-date groups are ascending, contracts are ordered by strike within each group, Calls are displayed on the left, and Puts on the right. Committed in `158d447` (`Sort option chain by expiry and strike`); Telegram accepted the update (message ID 43).
 - Removed the local 500-contract option-chain cap. Every contract returned in Webull's response page is now retained; a 501-contract regression case passes.
+- Committed the cap removal in `49b72d5` (`Remove option chain result cap`) and sent its Telegram update (accepted message ID 44).
 
 ## In Progress
 
-- Commit the verified cap removal and send its Telegram update.
+- No implementation work is currently in progress.
 
 ## Blockers
 
