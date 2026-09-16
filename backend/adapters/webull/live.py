@@ -22,7 +22,9 @@ def sdk_tick_to_execution(value: Any) -> Mapping[str, Any] | None:
     basic = value.get_basic()
     symbol = getattr(basic, "get_symbol", lambda: "")()
     instrument_id = getattr(basic, "get_instrument_id", lambda: "")() or symbol
-    timestamp = value.get_time() or getattr(basic, "get_timestamp", lambda: None)()
+    # TickResult.time is a display-only HH:MM:SS value. Basic.timestamp is
+    # the full epoch-millisecond event time required by the domain event.
+    timestamp = getattr(basic, "timestamp", None) or value.get_time()
     if not symbol or not instrument_id or timestamp is None or value.get_price() is None or value.get_volume() is None:
         return None
     return {

@@ -5,9 +5,9 @@ from backend.adapters.webull.live import sdk_tick_to_execution
 
 
 class Basic:
+    timestamp = 1_789_741_800_000
     def get_symbol(self): return "NVDA"
     def get_instrument_id(self): return "913256135"
-    def get_timestamp(self): return 0
 
 
 class Tick:
