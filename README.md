@@ -19,6 +19,10 @@ Design and implementation for a locally hosted stock and options flow alerting w
 11. [MVP implementation plan](docs/11-mvp-implementation-plan.md) - ordered tasks, estimates, dependencies, and acceptance gates.
 12. [Live market-data testing](docs/live-market-data-testing.md) - how to verify Nasdaq Basic and OPRA real-time access from the app and CLI.
 
+## Development mode
+
+Run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` for a Vite development server at `http://127.0.0.1:5173` with UI hot updates and a reloading API at port 8787. Use `-ApiPort` and `-UiPort` to change the ports. Press `Ctrl+C` to stop both processes.
+
 ## Explore the design
 
 Open [prototype/index.html](prototype/index.html) in a browser. The self-contained design preview demonstrates the dashboard, rule creation, OCR review, and trade suggestion flow. It uses synthetic data, makes no network requests, and does not accept credentials. See [prototype notes](prototype/README.md).
@@ -41,7 +45,7 @@ Open [prototype/index.html](prototype/index.html) in a browser. The self-contain
 
 After setting `WEBULL_ENV`, `WEBULL_APP_KEY`, and `WEBULL_APP_SECRET` in the ignored `.env`, use `node scripts/webull-auth.cjs --dry-run` to see whether a token would be requested. Run `node scripts/webull-auth.cjs` to reuse an accepted token or create and save a replacement only when the value is blank or Webull returns `INVALID_TOKEN` from its read-only account-list API. The helper never prints a token and does not place or preview orders.
 
-To exercise the live, read-only account, stock, and option snapshot checks after enabling market-data subscriptions, run `powershell -ExecutionPolicy Bypass -File scripts/probe-webull.ps1 -OptionSymbol AAPL260918C00200000` with a currently listed option contract. The command prints only the redacted capability report; it never calls an order endpoint. Omitting `-OptionSymbol` checks stock access but uses `AAPL` only as an option-endpoint reachability probe.
+To exercise the live, read-only account, stock, and option snapshot checks after enabling market-data subscriptions, run `powershell -ExecutionPolicy Bypass -File scripts/probe-webull.ps1 -OptionSymbol NVDA280121C00340000` with a currently listed option contract. The command prints only the redacted capability report; it never calls an order endpoint. Omitting `-OptionSymbol` uses the default test option `NVDA280121C00340000`.
 
 A production token starts as pending: complete the prompt in **Webull app > Menu > Messages > OpenAPI Notifications > Check Now**, then enter the SMS code within five minutes. Webull documents this lifecycle and the requirement to reuse active tokens in its [token guide](https://developer.webull.com/apis/docs/authentication/token/).
 
