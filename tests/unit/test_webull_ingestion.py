@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from backend.adapters.webull.market import StockTickStream, StreamDisconnected
 from backend.domain.market import EventKind, Journal
-from backend.workers.ingestion import OptionContract, OptionTickScheduler
+from backend.workers.ingestion import OptionContract, OptionTickScheduler, WebullOptionTickFetcher
 
 
 NOW = datetime(2026, 9, 15, 14, 30, tzinfo=timezone.utc)
@@ -52,3 +52,31 @@ def test_option_poll_failure_records_visible_gap_without_raising():
     scheduler._last_success[contract.instrument_id] = NOW
     report = scheduler.poll_cycle([contract])
     assert report.gaps_recorded == 1 and journal.replay()[0].kind is EventKind.GAP
+
+
+def test_unidentified_replayed_ticks_are_deduplicated_by_payload_identity():
+    journal = Journal()
+    payload = tick("ignored", identity_reliable=False)
+    payload.pop("execution_id")
+    scheduler = OptionTickScheduler(lambda _: [payload], journal, lambda: NOW)
+    contract = OptionContract("NVDA-C", "NVDA")
+    assert scheduler.poll_cycle([contract]).appended_events == 1
+    assert scheduler.poll_cycle([contract]).appended_events == 0
+
+
+def test_option_fetcher_accepts_provider_data_wrapper_and_rejects_http_errors():
+    class Client:
+        def __init__(self, status=200): self.status = status; self.contracts = []
+        def get_option_ticks(self, instrument_id):
+            self.contracts.append(instrument_id)
+            return type("Response", (), {"status": self.status, "body": {"data": {"items": [tick("one")]}}})()
+
+    client = Client()
+    assert WebullOptionTickFetcher(client)(OptionContract("NVDA-C", "NVDA"))[0]["execution_id"] == "one"
+    assert client.contracts == ["NVDA-C"]
+    try:
+        WebullOptionTickFetcher(Client(429))(OptionContract("NVDA-C", "NVDA"))
+    except OSError as error:
+        assert "429" in str(error)
+    else:
+        raise AssertionError("HTTP quota failure must be retried as a polling failure")

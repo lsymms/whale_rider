@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -15,6 +15,7 @@ class StockResult:
 @dataclass
 class OptionResult:
     polled_contracts: int = 1
+    received_ticks: int = 1
 
 
 class FakeOperations:
@@ -41,3 +42,20 @@ def test_start_requires_explicit_injected_operations_and_valid_scope():
         IngestionLifecycle().start(["NVDA"], [])
     with pytest.raises(ValueError, match="at least one"):
         IngestionLifecycle(FakeOperations()).start([], [])
+
+
+def test_lifecycle_status_separates_attempt_freshness_from_feed_activity():
+    operations = FakeOperations()
+    clock = iter((
+        datetime(2026, 9, 15, 14, 30, tzinfo=UTC),
+        datetime(2026, 9, 15, 14, 30, 1, tzinfo=UTC),
+    ))
+    lifecycle = IngestionLifecycle(operations, now=lambda: next(clock))
+    lifecycle.start(["NVDA"], [])
+    status = lifecycle.run_once([])
+    assert status.stock_last_attempt_at == datetime(2026, 9, 15, 14, 30, 1, tzinfo=UTC)
+    assert status.stock_last_activity_at == status.stock_last_attempt_at
+    assert status.options_last_activity_at == status.options_last_attempt_at
+    assert status.view()["stock_last_activity_at"].endswith("+00:00")
+    with pytest.raises(ValueError, match="already running"):
+        lifecycle.start(["NVDA"], [])

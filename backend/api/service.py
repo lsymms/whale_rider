@@ -60,7 +60,7 @@ class LocalApiService:
 
     def start_ingestion(self, stock_symbols: list[str], option_contracts: list[dict[str, object]]) -> dict[str, object]:
         contracts = [OptionContract(required_text(value, "instrument_id"), required_text(value, "underlying")) for value in option_contracts]
-        return self._ingestion.start(stock_symbols, contracts).view()
+        return self._ingestion.start_continuously(stock_symbols, contracts).view()
 
     def stop_ingestion(self) -> dict[str, object]:
         return self._ingestion.stop().view()

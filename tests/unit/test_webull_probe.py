@@ -91,3 +91,18 @@ def test_successful_snapshots_are_verified_without_provider_values() -> None:
     report = CapabilityProbe(WebullClient(credentials(), transport=lambda request: HttpResponse(200, fixture("snapshot-ok.json")))).run()
     assert all(item.state == "verified" for item in report.capabilities.values())
     assert "185.25" not in json.dumps(report.redacted_dict())
+
+
+def test_invalid_option_symbol_reports_only_sanitized_operator_request() -> None:
+    def transport(request: HttpRequest) -> HttpResponse:
+        if request.path == "/openapi/account/list":
+            return HttpResponse(200, fixture("account-ok.json"))
+        if "/options/" in request.path:
+            return HttpResponse(400, {"code": "INVALID_SYMBOL", "message": "provider details must not escape"})
+        return HttpResponse(200, fixture("snapshot-ok.json"))
+
+    body = CapabilityProbe(WebullClient(credentials(), transport=transport)).run(" aapl260918c00200000 ").redacted_dict()
+    assert body["option_snapshot_symbol"] == "AAPL260918C00200000"
+    assert "provider details" not in json.dumps(body)
+    with pytest.raises(ValueError, match="option symbol"):
+        CapabilityProbe(WebullClient(credentials(), transport=transport)).run("AAPL<script>")

@@ -47,7 +47,9 @@ def normalize_webull_tick(payload: Mapping[str, Any], *, asset_type: str, receiv
         "price_multiplier": payload.get("price_multiplier", payload.get("multiplier")),
     }
     identity_reliable = bool(payload.get("identity_reliable", False) and event_id)
-    provenance = Provenance("webull", source_mode, received_at, received_at, _hash(payload), str(event_id) if event_id else None, identity_reliable)
+    # Scope the fallback identity because option tick payloads can omit their
+    # contract symbol when queried one contract at a time.
+    provenance = Provenance("webull", source_mode, received_at, received_at, _hash({"payload": payload, "instrument_id": canonical["instrument_id"], "asset_type": asset_type}), str(event_id) if event_id else None, identity_reliable)
     return normalize_execution(canonical, provenance)
 
 
@@ -69,11 +71,19 @@ class StockTickStream:
     def consume(self, symbols: Sequence[str], *, max_messages: int, heartbeat_after_seconds: float = 15) -> StreamRunReport:
         if not symbols or max_messages < 1:
             raise ValueError("symbols and max_messages are required")
-        session = self._factory(tuple(symbols))
         start = self._now()
         last_activity = start
         received = appended = gaps = 0
         heartbeat = False
+        try:
+            session = self._factory(tuple(symbols))
+        except (OSError, ConnectionError, TimeoutError):
+            end = self._now()
+            if end > start:
+                for symbol in symbols:
+                    self._journal.record_gap(instrument_id=symbol, underlying=symbol, asset_type="stock", start=start, end=end, reason="stream_connect_failed", provenance=Provenance("webull", SourceMode.LIVE, None, end, "stream-connect-failed"))
+                    gaps += 1
+            return StreamRunReport(received, appended, heartbeat, True, gaps)
         try:
             for _ in range(max_messages):
                 try:

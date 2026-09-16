@@ -57,3 +57,12 @@ def test_sanitizer_drops_unexpected_account_and_secret_fields() -> None:
         "capabilities": {"stock_snapshot": {"state": "verified", "http_status": 200, "account": "private", "raw": {"token": "bad"}}},
     })
     assert report == {"environment": "production", "generated_at": "2026-09-14T12:00:00Z", "capabilities": {"stock_snapshot": {"state": "verified", "http_status": 200}}}
+
+
+def test_sanitizer_keeps_only_invalid_option_symbol_context() -> None:
+    report = sanitize_report({
+        "environment": "production", "generated_at": "2026-09-14T12:00:00Z",
+        "option_snapshot_symbol": "AAPL260918C00200000",
+        "capabilities": {"option_snapshot": {"state": "unknown", "code": "INVALID_SYMBOL"}},
+    })
+    assert report["option_snapshot_symbol"] == "AAPL260918C00200000"

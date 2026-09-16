@@ -2,4 +2,6 @@ fastapi==0.128.0
 uvicorn==0.40.0
 pytest==9.0.2
 httpx==0.28.1
-
+# Official Webull SDK: MQTT stock ticks. Imported lazily so the local API can
+# still start without credentials or a market-data subscription.
+webull-openapi-python-sdk

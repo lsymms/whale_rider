@@ -12,6 +12,8 @@ from backend.api import LocalApiService, router
 from backend.config import Settings
 from backend.storage import Database
 from backend.workers.ingestion_lifecycle import IngestionLifecycle, IngestionOperations
+from backend.adapters.webull.live import build_live_operations
+from backend.adapters.webull.probe import WebullConfigurationError
 
 
 def create_app(
@@ -29,9 +31,15 @@ def create_app(
         database.migrate()
         app.state.database = database
         app.state.settings = configured
-        # No production transport is constructed here. The host may inject a
-        # read-only operation set for an explicit operator start request.
-        app.state.local_api = LocalApiService(ingestion=IngestionLifecycle(ingestion_operations))
+        # Constructing the SDK client is inert; it opens MQTT only after the
+        # operator starts ingestion. Test hosts and missing credentials stay idle.
+        operations = ingestion_operations
+        if operations is None and configured.environment != "test":
+            try:
+                operations = build_live_operations()
+            except WebullConfigurationError:
+                operations = None
+        app.state.local_api = LocalApiService(ingestion=IngestionLifecycle(operations))
         yield
 
     app = FastAPI(title="Whale Rider", version="0.1.0", lifespan=lifespan)

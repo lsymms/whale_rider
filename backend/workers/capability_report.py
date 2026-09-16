@@ -65,7 +65,16 @@ def sanitize_report(raw: dict[str, Any]) -> dict[str, object]:
     generated_at = raw.get("generated_at")
     if not isinstance(environment, str) or not isinstance(generated_at, str):
         raise ValueError("capability report is missing metadata")
-    return {"environment": environment, "generated_at": generated_at, "capabilities": safe_capabilities}
+    result: dict[str, object] = {"environment": environment, "generated_at": generated_at, "capabilities": safe_capabilities}
+    option_symbol = raw.get("option_snapshot_symbol")
+    option = safe_capabilities.get("option_snapshot")
+    if isinstance(option_symbol, str) and _safe_option_symbol(option_symbol) and isinstance(option, dict) and option.get("code") == "INVALID_SYMBOL":
+        result["option_snapshot_symbol"] = option_symbol
+    return result
+
+
+def _safe_option_symbol(value: str) -> bool:
+    return bool(value) and len(value) <= 64 and all(character.isupper() or character.isdigit() or character in "._-" for character in value)
 
 
 def telegram_summary(report: dict[str, object]) -> str:

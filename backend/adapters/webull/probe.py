@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import secrets
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +26,7 @@ _SANDBOX_HOST = "api.sandbox.webull.com"
 _SUBSCRIPTION_CODES = {"MARKET_DATA_NOT_SUBSCRIBED", "NOT_SUBSCRIBED", "OPRA_NOT_SUBSCRIBED"}
 _TOKEN_CODES = {"INVALID_TOKEN", "TOKEN_EXPIRED", "TOKEN_INVALID"}
 _AUTH_CODES = {"INVALID_APP_KEY", "INVALID_SIGNATURE", "UNAUTHORIZED"}
+_SAFE_OPTION_SYMBOL = re.compile(r"^[A-Z0-9._-]{1,64}$")
 
 
 class WebullConfigurationError(ValueError):
@@ -128,6 +130,17 @@ class WebullClient:
             raise ValueError("Webull probe attempted a non-allowlisted endpoint.")
         return self._transport(self._signed_request(path))
 
+    def get_option_ticks(self, instrument_id: str) -> HttpResponse:
+        """Read an explicitly selected option's executions; never broad-scan.
+
+        This is intentionally separate from ``get`` so the capability probe
+        retains its small endpoint allowlist.
+        """
+        symbol = urllib.parse.quote(instrument_id, safe="")
+        return self._transport(self._signed_request(
+            f"/market-data/options/ticks/list?symbols={symbol}&category=US_OPTION"
+        ))
+
     def _signed_request(self, path: str) -> HttpRequest:
         timestamp = self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         signing_headers = {
@@ -189,13 +202,21 @@ class ProbeReport:
     environment: str
     generated_at: str
     capabilities: Mapping[str, Capability]
+    option_snapshot_symbol: str | None = None
 
     def redacted_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "environment": self.environment,
             "generated_at": self.generated_at,
             "capabilities": {name: capability.as_dict() for name, capability in self.capabilities.items()},
         }
+        # The only provider-request value permitted in the report is the
+        # operator-supplied, strictly validated option identifier—and only
+        # alongside the actionable INVALID_SYMBOL response. Provider error
+        # text, account values, and credentials remain redacted.
+        if self.capabilities.get("option_snapshot", Capability("unknown", None, None, None)).code == "INVALID_SYMBOL" and self.option_snapshot_symbol:
+            result["option_snapshot_symbol"] = self.option_snapshot_symbol
+        return result
 
 
 class CapabilityProbe:
@@ -204,6 +225,7 @@ class CapabilityProbe:
         self._now = now or (lambda: datetime.now(UTC))
 
     def run(self, option_symbol: str = "AAPL") -> ProbeReport:
+        requested_symbol = _safe_option_symbol(option_symbol)
         account = self._request("/openapi/account/list")
         capabilities: dict[str, Capability] = {
             "account_read": account,
@@ -221,12 +243,13 @@ class CapabilityProbe:
                 "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=false&overnight_required=false"
             )
             capabilities["option_snapshot"] = self._request(
-                f"/market-data/options/snapshots/list?symbols={urllib.parse.quote(option_symbol, safe='')}&category=US_OPTION"
+                f"/market-data/options/snapshots/list?symbols={urllib.parse.quote(requested_symbol, safe='')}&category=US_OPTION"
             )
         return ProbeReport(
             environment=self.client.credentials.environment,
             generated_at=self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             capabilities=capabilities,
+            option_snapshot_symbol=requested_symbol,
         )
 
     def _request(self, path: str) -> Capability:
@@ -259,3 +282,11 @@ class CapabilityProbe:
         if account.code in _TOKEN_CODES:
             return Capability("unavailable", account.http_status, account.code, account.evidence_hash)
         return Capability("unknown", account.http_status, account.code, account.evidence_hash)
+
+
+def _safe_option_symbol(value: str) -> str:
+    """Normalize only a display-safe selected contract identifier."""
+    symbol = value.strip().upper()
+    if not _SAFE_OPTION_SYMBOL.fullmatch(symbol):
+        raise ValueError("option symbol must contain only letters, numbers, dots, underscores, or hyphens")
+    return symbol
