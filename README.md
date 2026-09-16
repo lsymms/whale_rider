@@ -53,6 +53,8 @@ To exercise the live, read-only account, stock, and option snapshot checks after
 
 A production token starts as pending: complete the prompt in **Webull app > Menu > Messages > OpenAPI Notifications > Check Now**, then enter the SMS code within five minutes. Webull documents this lifecycle and the requirement to reuse active tokens in its [token guide](https://developer.webull.com/apis/docs/authentication/token/).
 
+The official streaming SDK maintains its own verified token. `scripts/start.ps1` and `scripts/dev.ps1` store it outside the repository at `%LOCALAPPDATA%\WhaleRider\sdk-tokens`; do not copy that token into `.env`, source control, logs, or messages. The SDK reuses this local token across server restarts until Webull invalidates it.
+
 ## Telegram message helper
 
 Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the ignored `.env`. If the destination is a Telegram forum topic, also set its numeric `TELEGRAM_MESSAGE_THREAD_ID`. Then send an explicit message with:
