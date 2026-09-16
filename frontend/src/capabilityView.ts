@@ -8,7 +8,8 @@ export function capabilityRows(report: CapabilityProbeReport | null): Capability
   if (!report) return labels.map(([, label]) => ({ label, state: "unknown", detail: "Probe has not run" }));
   return labels.map(([key, label]) => {
     const value = report.capabilities[key];
-    const detail = value.code ?? (value.httpStatus ? `HTTP ${value.httpStatus}` : value.state);
+    const invalidSymbol = key === "option_snapshot" && value.code === "INVALID_SYMBOL" && report.optionSnapshotSymbol;
+    const detail = invalidSymbol ? `INVALID_SYMBOL: ${report.optionSnapshotSymbol}` : value.code ?? (value.httpStatus ? `HTTP ${value.httpStatus}` : value.state);
     return { label, state: value.state, detail };
   });
 }

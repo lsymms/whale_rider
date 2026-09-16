@@ -97,8 +97,27 @@ export interface SuggestionCandidate { id: string; action: string; snapshot_vers
 export interface SuggestionsResponse { status: string; reason?: string; snapshot_version: number; candidates: SuggestionCandidate[] }
 export interface RuleDryRun { mode: "dry_run"; code: string; triggered: boolean; notional: string | null; enrichment_only: boolean }
 export interface ProbeCapability { state: "verified" | "unavailable" | "unknown"; code: string | null; httpStatus: number | null }
-export interface CapabilityProbeReport { source: "operator_probe" | "local_fallback"; capabilities: Record<string, ProbeCapability> }
-export interface IngestionStatus { state: "running" | "stopped" | "unknown"; stockSymbolCount: number; optionContractCount: number; startedAt: string | null; stoppedAt: string | null }
+export interface CapabilityProbeReport { source: "operator_probe" | "local_fallback"; capabilities: Record<string, ProbeCapability>; optionSnapshotSymbol: string | null }
+export interface FeedActivity {
+  state: "healthy" | "degraded" | "unavailable" | "unknown";
+  lastEventAt: string | null;
+  freshnessSeconds: number | null;
+  reconnects: number | null;
+  duplicates: number | null;
+  gaps: number | null;
+  /** A provider-reported symbol, retained only after strict client-side validation. */
+  invalidSymbol: string | null;
+}
+export interface IngestionStatus {
+  state: "running" | "stopped" | "unknown";
+  stockSymbolCount: number;
+  optionContractCount: number;
+  startedAt: string | null;
+  stoppedAt: string | null;
+  stock: FeedActivity;
+  options: FeedActivity;
+}
+export interface OptionContractInput { instrument_id: string; underlying: string }
 
 async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -120,7 +139,7 @@ export const localApi = {
   suggestions: (accountId: string) => requestJson<SuggestionsResponse>("/suggestions", "POST", { account_id: accountId }),
   probeCapabilities: (fetcher: FetchLike = fetch, base = localApiBase()) => probeCapabilities(fetcher, base),
   ingestionStatus: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionStatus(fetcher, base),
-  startIngestion: (stockSymbols: string[], fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/start", { stock_symbols: stockSymbols, option_contracts: [] }, fetcher, base),
+  startIngestion: (stockSymbols: string[], optionContracts: OptionContractInput[] = [], fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/start", { stock_symbols: stockSymbols, option_contracts: optionContracts }, fetcher, base),
   stopIngestion: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/stop", undefined, fetcher, base),
 };
 
@@ -131,6 +150,10 @@ function safeCapability(value: unknown): ProbeCapability {
   const code = typeof record.code === "string" && /^[A-Z0-9_]{1,80}$/.test(record.code) ? record.code : null;
   const httpStatus = typeof record.http_status === "number" && Number.isInteger(record.http_status) && record.http_status >= 100 && record.http_status <= 599 ? record.http_status : null;
   return { state, code, httpStatus };
+}
+
+function safeOptionSymbol(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Z0-9._-]{1,64}$/.test(value) ? value : null;
 }
 
 export async function probeCapabilities(fetcher: FetchLike = fetch, base = localApiBase()): Promise<CapabilityProbeReport> {
@@ -147,15 +170,43 @@ export async function probeCapabilities(fetcher: FetchLike = fetch, base = local
   const raw = (body as { capabilities: Record<string, unknown> }).capabilities;
   const capabilities: Record<string, ProbeCapability> = {};
   for (const key of ["authentication", "account_read", "stock_snapshot", "option_snapshot"]) capabilities[key] = safeCapability(raw[key]);
-  return { source: (body as { source?: unknown }).source === "operator_probe" ? "operator_probe" : "local_fallback", capabilities };
+  const option = capabilities.option_snapshot;
+  const rawSymbol = (body as { option_snapshot_symbol?: unknown }).option_snapshot_symbol;
+  return {
+    source: (body as { source?: unknown }).source === "operator_probe" ? "operator_probe" : "local_fallback",
+    capabilities,
+    optionSnapshotSymbol: option?.code === "INVALID_SYMBOL" ? safeOptionSymbol(rawSymbol) : null,
+  };
 }
 
 function safeTimestamp(value: unknown): string | null { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) && value.length <= 40 ? value : null; }
+function safeMarketSymbol(value: unknown): string | null {
+  // Symbols and Webull option IDs are identifiers, not provider messages.  Do
+  // not surface arbitrary error content in the settings screen.
+  return typeof value === "string" && /^[A-Z0-9.\-]{1,80}$/.test(value) ? value : null;
+}
+function safeFeedActivity(value: unknown): FeedActivity {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const state = raw.state === "healthy" || raw.state === "degraded" || raw.state === "unavailable" ? raw.state : "unknown";
+  const number = (item: unknown) => typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;
+  return {
+    state,
+    lastEventAt: safeTimestamp(raw.last_event_at ?? raw.lastEventAt),
+    freshnessSeconds: number(raw.freshness_seconds ?? raw.freshnessSeconds),
+    reconnects: number(raw.reconnects), duplicates: number(raw.duplicates), gaps: number(raw.gaps),
+    invalidSymbol: safeMarketSymbol(raw.invalid_symbol ?? raw.invalidSymbol),
+  };
+}
 function safeIngestionStatus(value: unknown): IngestionStatus {
   if (!value || typeof value !== "object") throw new Error("Ingestion returned an invalid status.");
   const raw = value as Record<string, unknown>;
   const count = (item: unknown) => Array.isArray(item) && item.length <= 10_000 ? item.length : 0;
-  return { state: raw.state === "running" || raw.state === "stopped" ? raw.state : "unknown", stockSymbolCount: count(raw.stock_symbols), optionContractCount: count(raw.option_contracts), startedAt: safeTimestamp(raw.started_at), stoppedAt: safeTimestamp(raw.stopped_at) };
+  return {
+    state: raw.state === "running" || raw.state === "stopped" ? raw.state : "unknown",
+    stockSymbolCount: count(raw.stock_symbols), optionContractCount: count(raw.option_contracts),
+    startedAt: safeTimestamp(raw.started_at), stoppedAt: safeTimestamp(raw.stopped_at),
+    stock: safeFeedActivity(raw.stock ?? raw.last_stock), options: safeFeedActivity(raw.options ?? raw.last_options),
+  };
 }
 async function ingestionAction(path: string, body: object | undefined, fetcher: FetchLike, base: string): Promise<IngestionStatus> {
   let response: Response;

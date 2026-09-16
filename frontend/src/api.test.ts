@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ingestionStatus, loadLocalApiStatus, localApiBase, localApi, probeCapabilities, type FetchLike } from "./api";
 import { capabilityRows } from "./capabilityView";
-import { ingestionRows } from "./ingestionView";
+import { feedRows, ingestionRows } from "./ingestionView";
 
 function response(body: object, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -39,7 +39,8 @@ describe("local browser API client", () => {
     const fetcher: FetchLike = async (path, options) => {
       calls.push([path, options]);
       return response({
-        source: "operator_probe",
+      source: "operator_probe",
+      option_snapshot_symbol: "AAPL<script>",
         capabilities: {
           authentication: { state: "verified", http_status: 200, evidence_hash: "should-not-reach-ui" },
           account_read: { state: "unavailable", code: "INVALID_TOKEN", raw_error: "secret" },
@@ -56,43 +57,64 @@ describe("local browser API client", () => {
     expect(report.capabilities.authentication).toEqual({ state: "verified", code: null, httpStatus: 200 });
     expect(report.capabilities.account_read).toEqual({ state: "unavailable", code: "INVALID_TOKEN", httpStatus: null });
     expect(report.capabilities.option_snapshot.code).toBeNull();
+    expect(report.optionSnapshotSymbol).toBeNull();
+  });
+
+  it("keeps a sanitized requested option only for an INVALID_SYMBOL response", async () => {
+    const fetcher: FetchLike = async () => response({
+      source: "operator_probe",
+      option_snapshot_symbol: "AAPL260918C00200000",
+      capabilities: { option_snapshot: { state: "unknown", code: "INVALID_SYMBOL", http_status: 400 } },
+    });
+    const report = await probeCapabilities(fetcher, "/api/v1");
+    expect(report.optionSnapshotSymbol).toBe("AAPL260918C00200000");
+    expect(capabilityRows(report).find((row) => row.label === "Option snapshots")?.detail).toBe("INVALID_SYMBOL: AAPL260918C00200000");
   });
 
   it("builds safe capability view rows without values or raw errors", () => {
-    const rows = capabilityRows({ source: "operator_probe", capabilities: {
+    const rows = capabilityRows({ source: "operator_probe", optionSnapshotSymbol: "AAPL260918C00200000", capabilities: {
       authentication: { state: "verified", code: null, httpStatus: 200 },
       account_read: { state: "unavailable", code: "INVALID_TOKEN", httpStatus: null },
       stock_snapshot: { state: "unavailable", code: "MARKET_DATA_NOT_SUBSCRIBED", httpStatus: 403 },
-      option_snapshot: { state: "unknown", code: null, httpStatus: null },
+      option_snapshot: { state: "unknown", code: "INVALID_SYMBOL", httpStatus: null },
     } });
     expect(rows).toEqual([
       { label: "Authentication", state: "verified", detail: "HTTP 200" },
       { label: "Account read", state: "unavailable", detail: "INVALID_TOKEN" },
       { label: "Stock snapshots", state: "unavailable", detail: "MARKET_DATA_NOT_SUBSCRIBED" },
-      { label: "Option snapshots", state: "unknown", detail: "unknown" },
+      { label: "Option snapshots", state: "unknown", detail: "INVALID_SYMBOL: AAPL260918C00200000" },
     ]);
   });
 
   it("uses explicit same-origin ingestion lifecycle calls and strips raw worker details", async () => {
     const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
-    const statusBody = { state: "running", stock_symbols: ["NVDA", "AMD"], option_contracts: ["NVDA-C"], started_at: "2026-09-15T14:00:00+00:00", stopped_at: null, last_stock: { raw_error: "secret" }, last_options: { provider_payload: "private" } };
+    const statusBody = { state: "running", stock_symbols: ["NVDA", "AMD"], option_contracts: ["NVDA-C"], started_at: "2026-09-15T14:00:00+00:00", stopped_at: null, last_stock: { raw_error: "secret" }, last_options: { provider_payload: "private", invalid_symbol: "AAPL260918C00200000" } };
     const fetcher: FetchLike = async (path, options) => { calls.push([path, options]); return response(statusBody); };
     const initial = await ingestionStatus(fetcher, "/api/v1");
-    const started = await localApi.startIngestion(["NVDA"], fetcher, "/api/v1");
+    const started = await localApi.startIngestion(["NVDA"], [{ instrument_id: "NVDA-C", underlying: "NVDA" }], fetcher, "/api/v1");
     const stopped = await localApi.stopIngestion(fetcher, "/api/v1");
-    expect(initial).toEqual({ state: "running", stockSymbolCount: 2, optionContractCount: 1, startedAt: "2026-09-15T14:00:00+00:00", stoppedAt: null });
+    expect(initial).toEqual({ state: "running", stockSymbolCount: 2, optionContractCount: 1, startedAt: "2026-09-15T14:00:00+00:00", stoppedAt: null, stock: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: null }, options: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: "AAPL260918C00200000" } });
     expect(started.stockSymbolCount).toBe(2);
     expect(stopped.optionContractCount).toBe(1);
     expect(calls.map(([path]) => path)).toEqual(["/api/v1/ingestion/status", "/api/v1/ingestion/start", "/api/v1/ingestion/stop"]);
     expect(calls.map(([, init]) => init?.method)).toEqual(["GET", "POST", "POST"]);
     expect(calls.every(([, init]) => init?.credentials === "same-origin")).toBe(true);
-    expect(calls[1][1]?.body).toBe(JSON.stringify({ stock_symbols: ["NVDA"], option_contracts: [] }));
+    expect(calls[1][1]?.body).toBe(JSON.stringify({ stock_symbols: ["NVDA"], option_contracts: [{ instrument_id: "NVDA-C", underlying: "NVDA" }] }));
   });
 
   it("maps lifecycle status to redacted UI rows", () => {
-    expect(ingestionRows({ state: "stopped", stockSymbolCount: 3, optionContractCount: 2, startedAt: null, stoppedAt: "2026-09-15T14:05:00+00:00" })).toEqual([
+    expect(ingestionRows({ state: "stopped", stockSymbolCount: 3, optionContractCount: 2, startedAt: null, stoppedAt: "2026-09-15T14:05:00+00:00", stock: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: null }, options: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: null } })).toEqual([
       { label: "Lifecycle", detail: "stopped" }, { label: "Scope", detail: "3 stocks / 2 option contracts" },
       { label: "Started", detail: "Not started" }, { label: "Stopped", detail: "2026-09-15T14:05:00+00:00" },
     ]);
+  });
+
+  it("shows a sanitized invalid market symbol without provider error content", () => {
+    const status = {
+      state: "running" as const, stockSymbolCount: 1, optionContractCount: 1, startedAt: null, stoppedAt: null,
+      stock: { state: "healthy" as const, lastEventAt: null, freshnessSeconds: 1, reconnects: 0, duplicates: 0, gaps: 0, invalidSymbol: null },
+      options: { state: "degraded" as const, lastEventAt: null, freshnessSeconds: null, reconnects: 0, duplicates: 0, gaps: 0, invalidSymbol: "AAPL260918C00200000" },
+    };
+    expect(feedRows(status)[1]).toEqual({ label: "Option polling", detail: "degraded — INVALID_SYMBOL: AAPL260918C00200000 / Awaiting first event" });
   });
 });

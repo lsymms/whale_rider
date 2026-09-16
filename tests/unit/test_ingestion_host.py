@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 
 from fastapi.testclient import TestClient
 
@@ -20,9 +21,11 @@ class OptionResult:
 class FakeOperations:
     def __init__(self) -> None:
         self.calls: list[object] = []
+        self.started = Event()
 
     def consume_stock_batch(self, symbols, max_messages):
         self.calls.append(("stock", tuple(symbols), max_messages))
+        self.started.set()
         return StockResult()
 
     def poll_options(self, contracts):
@@ -43,15 +46,15 @@ def test_host_starts_idle_and_default_start_fails_without_live_operations(tmp_pa
     assert "not configured" in start.json()["detail"]["message"]
 
 
-def test_injected_host_operations_remain_idle_until_explicit_start_and_stop(tmp_path: Path) -> None:
+def test_injected_host_operations_start_only_after_explicit_start_and_stop(tmp_path: Path) -> None:
     operations = FakeOperations()
     with TestClient(create_app(settings(tmp_path), ingestion_operations=operations)) as client:
         assert operations.calls == []
         started = client.post("/api/v1/ingestion/start", json={"stock_symbols": ["nvda"], "option_contracts": [{"instrument_id": "NVDA-C", "underlying": "NVDA"}]})
         assert started.status_code == 200 and started.json()["state"] == "running"
-        assert operations.calls == []
+        assert operations.started.wait(timeout=1)
         stopped = client.post("/api/v1/ingestion/stop")
         status = client.get("/api/v1/ingestion/status")
     assert stopped.json()["state"] == "stopped"
     assert status.json()["state"] == "stopped"
-    assert operations.calls == []
+    assert operations.calls

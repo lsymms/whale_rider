@@ -134,6 +134,11 @@ class IngestionLifecycle:
                     delay = min(delay * 2, 15)
                 else:
                     delay = 0.25
+                    # A successful bounded receive returns immediately for
+                    # empty or replayed batches. Yield before the next cycle
+                    # so this worker cannot monopolize the lifecycle lock and
+                    # prevent an operator stop request from being served.
+                    self._stop_event.wait(delay)
             except Exception as error:  # transport failures are visible, not fatal to options
                 self._record_failure("stock", error)
                 self._stop_event.wait(delay)

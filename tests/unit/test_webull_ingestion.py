@@ -54,14 +54,14 @@ def test_option_poll_failure_records_visible_gap_without_raising():
     assert report.gaps_recorded == 1 and journal.replay()[0].kind is EventKind.GAP
 
 
-def test_unidentified_replayed_ticks_are_deduplicated_by_payload_identity():
+def test_unidentified_replayed_ticks_remain_visible_for_ambiguous_identity_handling():
     journal = Journal()
     payload = tick("ignored", identity_reliable=False)
     payload.pop("execution_id")
     scheduler = OptionTickScheduler(lambda _: [payload], journal, lambda: NOW)
     contract = OptionContract("NVDA-C", "NVDA")
     assert scheduler.poll_cycle([contract]).appended_events == 1
-    assert scheduler.poll_cycle([contract]).appended_events == 0
+    assert scheduler.poll_cycle([contract]).appended_events == 1
 
 
 def test_option_fetcher_accepts_provider_data_wrapper_and_rejects_http_errors():

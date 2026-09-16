@@ -149,17 +149,10 @@ class Journal:
     def __init__(self) -> None:
         self._entries: list[NormalizedMarketEvent] = []
         self._reliable_ids: dict[str, int] = {}
-        # Webull's stock stream does not promise an execution id.  A reconnect
-        # can therefore replay the same payload, so retain payload identities
-        # as a second, provider-independent deduplication key.  This is kept in
-        # the journal rather than a transport so polling and streaming agree.
-        self._execution_hashes: set[str] = set()
 
     def append(self, event: NormalizedMarketEvent) -> tuple[IngestResult, NormalizedMarketEvent]:
         reliable_id = event.provenance.provider_event_id if event.kind is EventKind.EXECUTION and event.provenance.identity_reliable else None
         if reliable_id is not None and reliable_id in self._reliable_ids:
-            return IngestResult.DEDUPLICATED, event
-        if event.kind is EventKind.EXECUTION and event.provenance.payload_hash in self._execution_hashes:
             return IngestResult.DEDUPLICATED, event
         corrected_offset = None
         if event.kind is EventKind.CORRECTION:
@@ -168,8 +161,6 @@ class Journal:
         self._entries.append(appended)
         if reliable_id is not None:
             self._reliable_ids[reliable_id] = appended.offset or 0
-        if event.kind is EventKind.EXECUTION:
-            self._execution_hashes.add(event.provenance.payload_hash)
         return IngestResult.APPENDED, appended
 
     def record_gap(self, *, instrument_id: str, underlying: str, asset_type: str, start: datetime, end: datetime, reason: str, provenance: Provenance) -> NormalizedMarketEvent:
