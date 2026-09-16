@@ -44,6 +44,16 @@ def test_start_requires_explicit_injected_operations_and_valid_scope():
         IngestionLifecycle(FakeOperations()).start([], [])
 
 
+def test_add_stock_symbol_updates_the_scope_without_stopping_ingestion():
+    lifecycle = IngestionLifecycle(FakeOperations())
+    assert lifecycle.add_stock_symbol("nvda").stock_symbols == ("NVDA",)
+    lifecycle.start(["NVDA"], [])
+    status = lifecycle.add_stock_symbol("aapl")
+    assert status.state == "running"
+    assert status.stock_symbols == ("NVDA", "AAPL")
+    assert lifecycle.add_stock_symbol("AAPL").stock_symbols == ("NVDA", "AAPL")
+
+
 def test_lifecycle_status_separates_attempt_freshness_from_feed_activity():
     operations = FakeOperations()
     clock = iter((

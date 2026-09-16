@@ -123,6 +123,14 @@ async def biggest_trades(request: Request, ticker: str | None = None, asset_type
         raise failure(error) from error
 
 
+@router.post("/market/biggest-trades/watchlist")
+async def add_biggest_trades_watch_ticker(payload: dict[str, object], request: Request) -> dict[str, object]:
+    try:
+        return service(request).add_watched_ticker(required_text(payload, "ticker"))
+    except ValueError as error:
+        raise failure(error) from error
+
+
 @router.get("/option-contracts")
 async def option_contracts(underlying: str, request: Request, expiry: str | None = None) -> dict[str, object]:
     """Explicit, read-only option-chain selection; no order endpoint is reachable."""

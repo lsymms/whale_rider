@@ -1,7 +1,7 @@
 """Explicit lifecycle control for injected, read-only ingestion operations."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from threading import Event, RLock, Thread
 from typing import Any, Protocol, Sequence
@@ -50,6 +50,20 @@ class IngestionLifecycle:
 
     def status(self) -> IngestionStatus:
         with self._lock:
+            return self._status
+
+    def add_stock_symbol(self, symbol: str) -> IngestionStatus:
+        """Add a stock to the read-only scope without interrupting its loops."""
+        normalized = symbol.strip().upper()
+        if not normalized:
+            raise ValueError("ticker is required")
+        with self._lock:
+            if normalized in self._status.stock_symbols:
+                return self._status
+            self._status = replace(
+                self._status,
+                stock_symbols=(*self._status.stock_symbols, normalized),
+            )
             return self._status
 
     @property

@@ -58,3 +58,12 @@ def test_injected_host_operations_start_only_after_explicit_start_and_stop(tmp_p
     assert stopped.json()["state"] == "stopped"
     assert status.json()["state"] == "stopped"
     assert operations.calls
+
+
+def test_biggest_trades_watchlist_can_add_a_ticker_before_monitoring_starts(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))) as client:
+        added = client.post("/api/v1/market/biggest-trades/watchlist", json={"ticker": "aapl"})
+        invalid = client.post("/api/v1/market/biggest-trades/watchlist", json={"ticker": "AAPL!"})
+    assert added.status_code == 200
+    assert added.json()["watched_tickers"] == ["AAPL"]
+    assert invalid.status_code == 422

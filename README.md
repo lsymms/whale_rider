@@ -23,6 +23,10 @@ Design and implementation for a locally hosted stock and options flow alerting w
 
 Run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` for a Vite development server at `http://127.0.0.1:5173` with UI hot updates and a reloading API at port 8787. Use `-ApiPort` and `-UiPort` to change the ports. Press `Ctrl+C` to stop both processes.
 
+### PowerShell command note
+
+On Windows hosts with a restrictive PowerShell execution policy, `npm` may be blocked because PowerShell selects `npm.ps1`. Invoke `npm.cmd` instead (for example, `npm.cmd run build` from `frontend/`), or use a process-scoped execution-policy bypass for the development script above. Run backend tests with the checked-in virtual environment: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
+
 ## Explore the design
 
 Open [prototype/index.html](prototype/index.html) in a browser. The self-contained design preview demonstrates the dashboard, rule creation, OCR review, and trade suggestion flow. It uses synthetic data, makes no network requests, and does not accept credentials. See [prototype notes](prototype/README.md).

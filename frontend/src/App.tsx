@@ -85,8 +85,10 @@ function FlowRow({ event, inspect }: { event: FlowEvent; inspect: () => void }) 
 function BiggestTrades() {
   const [result, setResult] = useState<BiggestTradesResponse | null>(null);
   const [ticker, setTicker] = useState("");
+  const [tickerInput, setTickerInput] = useState("");
   const [assetType, setAssetType] = useState<"" | "stock" | "option">("");
   const [loading, setLoading] = useState(true);
+  const [addingTicker, setAddingTicker] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { void load(); }, [ticker, assetType]);
   async function load() {
@@ -95,8 +97,22 @@ function BiggestTrades() {
     catch (reason) { setError(errorText(reason)); }
     finally { setLoading(false); }
   }
+  async function addTicker() {
+    const symbol = tickerInput.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.-]{0,11}$/.test(symbol)) {
+      setError("Enter a US ticker using letters, dots, or hyphens.");
+      return;
+    }
+    setAddingTicker(true); setError(null);
+    try {
+      const next = await localApi.addBiggestTradesTicker(symbol);
+      setResult(next); setTickerInput(""); setTicker(symbol);
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setAddingTicker(false); }
+  }
   return <article className="card biggest-trades">
     <div className="card-header"><div><h2>Biggest watched trades</h2><p>Top 20 observed executions across stocks and selected option contracts.</p></div><button className="quiet" onClick={() => void load()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button></div>
+    <div className="trade-watchlist"><label htmlFor="biggest-trade-ticker">Add ticker</label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addTicker(); } }} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => void addTicker()} disabled={addingTicker}>{addingTicker ? "Adding…" : "Add to watchlist"}</button><span>Added tickers are included in this panel and live monitoring.</span></div>
     <div className="trade-filter"><label htmlFor="watched-ticker">Watched ticker</label><select id="watched-ticker" value={ticker} onChange={(event) => setTicker(event.target.value)} disabled={!result && loading}><option value="">All watched tickers</option>{result?.watched_tickers.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}</select><label htmlFor="trade-asset">Asset</label><select id="trade-asset" value={assetType} onChange={(event) => setAssetType(event.target.value as "" | "stock" | "option")} disabled={!result && loading}><option value="">Stocks &amp; options</option><option value="stock">Stocks</option><option value="option">Options</option></select><span>{result?.trades.length ?? 0} / 20 shown</span></div>
     {error ? <p className="empty-flow">{error}</p> : loading && !result ? <p className="empty-flow">Loading monitored executions…</p> : result?.trades.length ? <div className="table-scroll"><table className="trade-table"><thead><tr><th>Ticker</th><th>Instrument</th><th>Asset</th><th>Size × price</th><th>Notional</th><th>Observed</th></tr></thead><tbody>{result.trades.map((trade) => <tr key={trade.id}><td><strong>{trade.ticker}</strong></td><td>{trade.instrument}</td><td><Badge tone={trade.asset_type === "stock" ? "good" : "warn"}>{trade.asset_type}</Badge></td><td>{trade.quantity ?? "—"} × {trade.price ?? "—"}</td><td><strong>${trade.notional ?? "—"}</strong></td><td>{new Date(trade.observed_at).toLocaleTimeString()}</td></tr>)}</tbody></table></div> : <p className="empty-flow">No qualifying executions have been observed for the current watchlist yet.</p>}
   </article>;

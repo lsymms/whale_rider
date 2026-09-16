@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+import re
 from uuid import uuid4
 
 from backend.domain.positions import ImportRow, ImportSource, Position, PositionSnapshot, VersionConflict, reconcile_import
@@ -111,6 +112,14 @@ class LocalApiService:
              "observed_at": event.event_time.isoformat(), "source_mode": str(event.provenance.source_mode)}
             for event in rows[:limit]
         ]}
+
+    def add_watched_ticker(self, ticker: str) -> dict[str, object]:
+        """Add a stock to the panel's scope and the active feed, if running."""
+        symbol = ticker.strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z.-]{0,11}", symbol):
+            raise ValueError("ticker must use letters, dots, or hyphens")
+        self._ingestion.add_stock_symbol(symbol)
+        return self.biggest_trades()
 
     def start_ingestion(self, stock_symbols: list[str], option_contracts: list[dict[str, object]]) -> dict[str, object]:
         contracts = [OptionContract(required_text(value, "instrument_id"), required_text(value, "underlying")) for value in option_contracts]

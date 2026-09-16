@@ -102,6 +102,17 @@ describe("local browser API client", () => {
     expect(calls[1][1]?.body).toBe(JSON.stringify({ stock_symbols: ["NVDA"], option_contracts: [{ instrument_id: "NVDA-C", underlying: "NVDA" }] }));
   });
 
+  it("adds a biggest-trades ticker through the same-origin watchlist route", async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+    const fetcher: FetchLike = async (path, options) => { calls.push([path, options]); return response({ watched_tickers: ["AAPL"], ticker: null, asset_type: null, trades: [] }); };
+    const result = await localApi.addBiggestTradesTicker("AAPL", fetcher, "/api/v1");
+    expect(result.watched_tickers).toEqual(["AAPL"]);
+    expect(calls[0][0]).toBe("/api/v1/market/biggest-trades/watchlist");
+    expect(calls[0][1]?.method).toBe("POST");
+    expect(calls[0][1]?.body).toBe(JSON.stringify({ ticker: "AAPL" }));
+    expect(calls[0][1]?.credentials).toBe("same-origin");
+  });
+
   it("maps lifecycle status to redacted UI rows", () => {
     expect(ingestionRows({ state: "stopped", stockSymbolCount: 3, optionContractCount: 2, startedAt: null, stoppedAt: "2026-09-15T14:05:00+00:00", stock: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: null }, options: { state: "unknown", lastEventAt: null, freshnessSeconds: null, reconnects: null, duplicates: null, gaps: null, invalidSymbol: null } })).toEqual([
       { label: "Lifecycle", detail: "stopped" }, { label: "Scope", detail: "3 stocks / 2 option contracts" },
