@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from threading import RLock
 from typing import Mapping
 
 
@@ -149,23 +150,26 @@ class Journal:
     def __init__(self) -> None:
         self._entries: list[NormalizedMarketEvent] = []
         self._reliable_ids: dict[str, int] = {}
+        self._lock = RLock()
 
     def append(self, event: NormalizedMarketEvent) -> tuple[IngestResult, NormalizedMarketEvent]:
-        reliable_id = event.provenance.provider_event_id if event.kind is EventKind.EXECUTION and event.provenance.identity_reliable else None
-        if reliable_id is not None and reliable_id in self._reliable_ids:
-            return IngestResult.DEDUPLICATED, event
-        corrected_offset = None
-        if event.kind is EventKind.CORRECTION:
-            corrected_offset = self._reliable_ids.get(event.correction_of_provider_event_id or "")
-        appended = replace(event, offset=len(self._entries) + 1, corrected_offset=corrected_offset)
-        self._entries.append(appended)
-        if reliable_id is not None:
-            self._reliable_ids[reliable_id] = appended.offset or 0
-        return IngestResult.APPENDED, appended
+        with self._lock:
+            reliable_id = event.provenance.provider_event_id if event.kind is EventKind.EXECUTION and event.provenance.identity_reliable else None
+            if reliable_id is not None and reliable_id in self._reliable_ids:
+                return IngestResult.DEDUPLICATED, event
+            corrected_offset = None
+            if event.kind is EventKind.CORRECTION:
+                corrected_offset = self._reliable_ids.get(event.correction_of_provider_event_id or "")
+            appended = replace(event, offset=len(self._entries) + 1, corrected_offset=corrected_offset)
+            self._entries.append(appended)
+            if reliable_id is not None:
+                self._reliable_ids[reliable_id] = appended.offset or 0
+            return IngestResult.APPENDED, appended
 
     def record_gap(self, *, instrument_id: str, underlying: str, asset_type: str, start: datetime, end: datetime, reason: str, provenance: Provenance) -> NormalizedMarketEvent:
         _, event = self.append(NormalizedMarketEvent(EventKind.GAP, instrument_id, underlying, asset_type, start, provenance, gap_start=start, gap_end=end, gap_reason=reason))
         return event
 
     def replay(self, *, after_offset: int = 0, through_offset: int | None = None) -> tuple[NormalizedMarketEvent, ...]:
-        return tuple(entry for entry in self._entries if entry.offset is not None and entry.offset > after_offset and (through_offset is None or entry.offset <= through_offset))
+        with self._lock:
+            return tuple(entry for entry in self._entries if entry.offset is not None and entry.offset > after_offset and (through_offset is None or entry.offset <= through_offset))

@@ -34,10 +34,16 @@ Last updated: 2026-09-16
 ## Test Runner Note
 
 - The mapped workspace can be unreliable for Python imports and npm native modules. Run `scripts/run-regression.ps1`, which mirrors executable source and dependencies to `%LOCALAPPDATA%\WhaleRider\regression` before executing the full suite. Do not treat direct mapped-workspace test execution as the release gate.
+- In particular, direct `pytest`, compilation, or bytecode-cache writes from `W:` can hang or fail with a `PermissionError` while replacing a `__pycache__/*.pyc` file. Do not delete cache files or loosen permissions as a workaround. Stop only the test process you started, then re-run `scripts/run-regression.ps1`; its host-local mirror avoids the SMB/mapped-drive locking behavior. Run the script without `-SkipDependencyInstall` if `%LOCALAPPDATA%\WhaleRider\regression\python-deps` is missing or incomplete.
 
 ## Remaining Work
 
-1. Measure live option tick cadence, field quality, reconnect behavior, and selected-scope coverage before enabling option-driven rules. A successful snapshot confirms endpoint access, not complete real-time OPRA operational readiness.
+1. Run the bounded live readiness measurement during market hours for the intended selected contracts, then retain its redacted aggregate output with the deployment evidence:
+
+   `python scripts/measure-webull-options.py --contract NVDA260918C00150000:NVDA --rounds 6 --pause-seconds 10`
+
+   It measures response cadence, request failures, payloads shaped as executions, timestamp/identity availability, and how many events have enough fields for a calculated option notional. It never broad-scans contracts, submits brokerage requests, or prints provider payloads/secrets.
+2. Observe the Live market monitoring health panel through a stock-stream reconnect and option polling cycle. Confirm selected-scope coverage and no persistent gaps before enabling option-driven rules. A successful snapshot or readiness request confirms endpoint access, not complete real-time OPRA operational readiness.
 
 ## Safety Boundaries
 
