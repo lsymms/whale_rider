@@ -22,10 +22,11 @@ Last updated: 2026-09-16
 - Re-ran the redacted capability probe with a provider-returned contract ID. Authentication, account read, stock snapshot, and option snapshot all returned HTTP 200 / `verified`.
 - Passed the host-local regression after adding the option-chain picker: 11 frontend tests, frontend production build, 108 Python tests, documentation validation, and 11 JavaScript contract cases.
 - Committed the option-chain picker in `7a1072d` (`Add Webull option chain picker`) and sent its Telegram update (accepted message ID 42).
+- Added the requested chain presentation: expiry-date groups are ascending, contracts are ordered by strike within each group, Calls are displayed on the left, and Puts on the right. Committed in `158d447` (`Sort option chain by expiry and strike`); Telegram accepted the update (message ID 43).
 
 ## In Progress
 
-- Commit the verified chain presentation update and send its Telegram update.
+- No implementation work is currently in progress.
 
 ## Blockers
 
