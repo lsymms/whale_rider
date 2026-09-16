@@ -126,4 +126,11 @@ describe("local browser API client", () => {
     expect(calls[0][0]).toBe("/api/v1/option-contracts?underlying=NVDA");
     expect(calls[0][1]?.credentials).toBe("same-origin");
   });
+
+  it("loads contract rows for one expiration through the same-origin local API", async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+    const fetcher: FetchLike = async (path, options) => { calls.push([path, options]); return response({ underlying: "NVDA", contracts: [] }); };
+    await localApi.optionContractsForExpiry("NVDA", "2026-09-18", fetcher, "/api/v1");
+    expect(calls[0][0]).toBe("/api/v1/option-contracts?underlying=NVDA&expiry=2026-09-18");
+  });
 });
