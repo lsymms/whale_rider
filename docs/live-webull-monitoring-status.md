@@ -16,10 +16,12 @@ Last updated: 2026-09-16
 - Restored verification through the host-local regression workflow. On 2026-09-16 it passed 10 frontend tests, the frontend production build, 106 Python unit/replay/e2e tests, documentation validation, and 11 JavaScript contract cases.
 - Fixed healthy stock-loop pacing so an explicit Stop request cannot be starved by immediate empty/replayed receive cycles.
 - Corrected duplicate semantics: only provider execution IDs explicitly marked reliable are deduplicated; ticks without proven identity remain available for safe ambiguous-identity handling.
+- Committed the verified monitoring controls and lifecycle corrections in `3873a72` (`Complete live monitoring controls`).
+- Sent the Telegram commit update for `3873a72` (accepted message ID 39).
 
 ## In Progress
 
-- Commit the verified frontend and lifecycle-monitoring changes, then send its Telegram commit notification.
+- No implementation work is currently in progress.
 
 ## Blockers
 
