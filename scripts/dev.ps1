@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $python)) {
 
 $localRoot = Join-Path $env:LOCALAPPDATA "WhaleRider"
 $dependencyDir = Join-Path $localRoot "python-deps"
-if (-not $SkipDependencyInstall -and -not (Test-Path -LiteralPath (Join-Path $dependencyDir "fastapi"))) {
+if (-not $SkipDependencyInstall -and ((-not (Test-Path -LiteralPath (Join-Path $dependencyDir "fastapi"))) -or (-not (Test-Path -LiteralPath (Join-Path $dependencyDir "webull"))))) {
     New-Item -ItemType Directory -Force -Path $dependencyDir | Out-Null
     & $python -m pip install --disable-pip-version-check --target $dependencyDir -r (Join-Path $root "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }

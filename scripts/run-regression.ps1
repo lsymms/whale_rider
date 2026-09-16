@@ -16,7 +16,7 @@ if (-not (Test-Path -LiteralPath $python)) {
 }
 New-Item -ItemType Directory -Force -Path $hostRoot | Out-Null
 
-if (-not $SkipDependencyInstall -or -not (Test-Path -LiteralPath (Join-Path $pythonDeps "fastapi"))) {
+if (-not $SkipDependencyInstall -or (-not (Test-Path -LiteralPath (Join-Path $pythonDeps "fastapi"))) -or (-not (Test-Path -LiteralPath (Join-Path $pythonDeps "webull")))) {
     New-Item -ItemType Directory -Force -Path $pythonDeps | Out-Null
     & $python -m pip install --disable-pip-version-check --target $pythonDeps -r (Join-Path $repoRoot "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw "Host-local Python dependency installation failed." }

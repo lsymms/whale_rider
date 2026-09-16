@@ -12,6 +12,28 @@ from backend.domain.market import Journal
 from backend.workers.ingestion import IngestionWorker, OptionTickScheduler, WebullOptionTickFetcher
 
 
+def sdk_tick_to_execution(value: Any) -> Mapping[str, Any] | None:
+    """Convert the SDK's tick object only; quotes/snapshots are never trades."""
+    if isinstance(value, Mapping):
+        return value
+    required = ("get_basic", "get_price", "get_volume", "get_time")
+    if not all(callable(getattr(value, name, None)) for name in required):
+        return None
+    basic = value.get_basic()
+    symbol = getattr(basic, "get_symbol", lambda: "")()
+    instrument_id = getattr(basic, "get_instrument_id", lambda: "")() or symbol
+    timestamp = value.get_time() or getattr(basic, "get_timestamp", lambda: None)()
+    if not symbol or not instrument_id or timestamp is None or value.get_price() is None or value.get_volume() is None:
+        return None
+    return {
+        "event_type": "execution", "symbol": symbol, "instrument_id": instrument_id,
+        "event_time": timestamp, "quantity": value.get_volume(), "price": value.get_price(),
+        # The SDK tick schema has no documented execution identifier; retain
+        # every observation instead of falsely deduplicating it.
+        "identity_reliable": False,
+    }
+
+
 class SdkStockSession(StockStreamSession):
     """Adapt the official blocking MQTT SDK to the bounded stream contract."""
 
@@ -33,8 +55,9 @@ class SdkStockSession(StockStreamSession):
 
         def on_message(_client: Any, _topic: str, quotes: Any) -> None:
             values = quotes if isinstance(quotes, list) else [quotes]
+            events = [event for item in values if (event := sdk_tick_to_execution(item)) is not None]
             with self._condition:
-                self._messages.append({"events": [item for item in values if isinstance(item, Mapping)]})
+                self._messages.append({"events": events})
                 self._condition.notify()
 
         self._client.on_connect_success = on_connect
