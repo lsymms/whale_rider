@@ -314,6 +314,7 @@ function Settings() {
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
   const [ingestionBusy, setIngestionBusy] = useState(false);
   const [symbols, setSymbols] = useState("NVDA");
+  const [tickerLookup, setTickerLookup] = useState("");
   const [chainUnderlying, setChainUnderlying] = useState("NVDA");
   const [expirations, setExpirations] = useState<string[]>([]);
   const [contractsByExpiry, setContractsByExpiry] = useState<Record<string, OptionContractChoice[]>>({});
@@ -350,6 +351,26 @@ function Settings() {
       setMessage({ tone: "good", text: start ? "Live monitoring was requested for the displayed stock and option scope." : "Ingestion stop was requested." });
     } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); }
     finally { setIngestionBusy(false); }
+  }
+
+  const watchlist = [...new Set(symbols.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean))];
+  function addTicker() {
+    const ticker = tickerLookup.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.-]{0,11}$/.test(ticker)) {
+      setMessage({ tone: "warn", text: "Enter a US ticker using letters, dots, or hyphens." });
+      return;
+    }
+    if (watchlist.includes(ticker)) {
+      setMessage({ tone: "warn", text: `${ticker} is already on the watchlist.` });
+      return;
+    }
+    setSymbols((current) => [...new Set([...current.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), ticker])].join(", "));
+    setTickerLookup("");
+    setMessage({ tone: "good", text: `${ticker} added to the stock watchlist.` });
+  }
+
+  function removeTicker(ticker: string) {
+    setSymbols(watchlist.filter((item) => item !== ticker).join(", "));
   }
 
   async function loadChain() {
@@ -399,8 +420,10 @@ function Settings() {
       </article>
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Choose a small stock scope and option contracts selected from your Webull chain. Data remains read-only.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <label className="field-label" htmlFor="ingestion-symbols">Stock watchlist (comma separated)</label><input id="ingestion-symbols" className="text-input" value={symbols} onChange={(event) => setSymbols(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"} />
-        <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? symbols.split(",").filter(Boolean).length}. Option contracts remain tied to their selected underlying ticker.</p>
+        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || ingestion?.state === "running"}>Add ticker</button></div>
+        <p className="muted-copy">Enter an exact US ticker to add it. Provider validation occurs when monitoring starts; unknown symbols surface in connection health.</p>
+        <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || ingestion?.state === "running"}>×</button></span>)}</div>
+        <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? watchlist.length}. Option contracts remain tied to their selected underlying ticker.</p>
         <div className="option-picker">
           <div><label className="field-label" htmlFor="chain-underlying">Option chain</label><p className="muted-copy">Load listed expiration dates, then expand one date to retrieve its exact Webull contract IDs. Expanded dates stay cached while collapsed.</p></div>
           <div className="contract-fields"><input id="chain-underlying" className="text-input underlying-input" aria-label="Option-chain underlying" placeholder="Underlying" value={chainUnderlying} onChange={(event) => setChainUnderlying(event.target.value)} disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} onClick={() => void loadChain()}>{chainBusy ? "Loading…" : "Load chain"}</button></div>
