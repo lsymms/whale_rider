@@ -23,10 +23,11 @@ Last updated: 2026-09-16
 - Passed the host-local regression after adding the option-chain picker: 11 frontend tests, frontend production build, 108 Python tests, documentation validation, and 11 JavaScript contract cases.
 - Committed the option-chain picker in `7a1072d` (`Add Webull option chain picker`) and sent its Telegram update (accepted message ID 42).
 - Added the requested chain presentation: expiry-date groups are ascending, contracts are ordered by strike within each group, Calls are displayed on the left, and Puts on the right. Committed in `158d447` (`Sort option chain by expiry and strike`); Telegram accepted the update (message ID 43).
+- Removed the local 500-contract option-chain cap. Every contract returned in Webull's response page is now retained; a 501-contract regression case passes.
 
 ## In Progress
 
-- No implementation work is currently in progress.
+- Commit the verified cap removal and send its Telegram update.
 
 ## Blockers
 

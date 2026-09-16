@@ -117,9 +117,10 @@ class WebullOptionContractLookup:
             choice = _choice(item, underlying.strip().upper())
             if choice is not None:
                 choices.append(choice)
-        # Keep the browser response bounded even when an underlying has a
-        # very large listed chain. The IDs are provider-returned, never made up.
-        return tuple(choices[:500])
+        # Preserve every contract returned by Webull. The IDs are
+        # provider-returned, never made up; provider pagination remains the
+        # only response-size boundary.
+        return tuple(choices)
 
 
 def _contract_items(response: HttpResponse) -> Sequence[Mapping[str, object]]:

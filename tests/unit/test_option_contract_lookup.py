@@ -31,3 +31,9 @@ def test_lookup_returns_no_provider_error_text() -> None:
         assert str(error) == "Webull option-chain lookup failed with HTTP 417"
     else:
         raise AssertionError("lookup should reject provider failures")
+
+
+def test_lookup_preserves_every_provider_returned_contract() -> None:
+    items = [{"option_symbol": f"NVDA260918C{strike:08d}", "underlying_symbol": "NVDA"} for strike in range(501)]
+    client = WebullClient(credentials(), transport=lambda _: HttpResponse(200, {"data": {"items": items}}))
+    assert len(WebullOptionContractLookup(client).list("NVDA")) == 501
