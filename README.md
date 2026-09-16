@@ -53,6 +53,16 @@ To exercise the live, read-only account, stock, and option snapshot checks after
 
 A production token starts as pending: complete the prompt in **Webull app > Menu > Messages > OpenAPI Notifications > Check Now**, then enter the SMS code within five minutes. Webull documents this lifecycle and the requirement to reuse active tokens in its [token guide](https://developer.webull.com/apis/docs/authentication/token/).
 
+## Telegram message helper
+
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the ignored `.env`. If the destination is a Telegram forum topic, also set its numeric `TELEGRAM_MESSAGE_THREAD_ID`. Then send an explicit message with:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\send_telegram.py "Whale Rider status: deployment complete"
+```
+
+The helper reads `.env` without printing its values, sends only the supplied text, and prints the Telegram message ID on success. It sends immediately and does not use `TELEGRAM_LIVE_DELIVERY_ENABLED`; use it only for intentional manual messages.
+
 No production credentials, screenshots, account data, backend, or live API connection are committed. This is a local Git repository with a private GitHub remote.
 
 Validation results and limits: [design verification record](VERIFICATION.md).
