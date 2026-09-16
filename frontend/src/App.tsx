@@ -90,7 +90,11 @@ function BiggestTrades() {
   const [loading, setLoading] = useState(true);
   const [addingTicker, setAddingTicker] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { void load(); }, [ticker, assetType]);
+  useEffect(() => {
+    void load();
+    const refresh = window.setInterval(() => { void load(); }, 3_000);
+    return () => window.clearInterval(refresh);
+  }, [ticker, assetType]);
   async function load() {
     setLoading(true); setError(null);
     try { setResult(await localApi.biggestTrades(ticker || undefined, assetType || undefined)); }
