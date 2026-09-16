@@ -18,10 +18,13 @@ Last updated: 2026-09-16
 - Corrected duplicate semantics: only provider execution IDs explicitly marked reliable are deduplicated; ticks without proven identity remain available for safe ambiguous-identity handling.
 - Committed the verified monitoring controls and lifecycle corrections in `3873a72` (`Complete live monitoring controls`).
 - Sent the Telegram commit update for `3873a72` (accepted message ID 39).
+- Verified the official read-only option-chain endpoint on 2026-09-16: `GET /trading/instruments/options/contracts/list` returned listed NVDA contracts using the configured production credentials. The local picker uses only provider-returned IDs and minimal static contract metadata.
+- Re-ran the redacted capability probe with a provider-returned contract ID. Authentication, account read, stock snapshot, and option snapshot all returned HTTP 200 / `verified`.
+- Passed the host-local regression after adding the option-chain picker: 11 frontend tests, frontend production build, 108 Python tests, documentation validation, and 11 JavaScript contract cases.
 
 ## In Progress
 
-- No implementation work is currently in progress. On 2026-09-16, direct discovery was confirmed unavailable by design: the read-only client has no option-chain endpoint and does not synthesize provider contract identifiers.
+- Commit the verified option-chain picker and send its Telegram update.
 
 ## Blockers
 
@@ -30,7 +33,7 @@ Last updated: 2026-09-16
 
 ## Remaining Work
 
-1. Select a currently listed Webull option contract from the chain and rerun the read-only capability probe to verify OPRA entitlement. The current `AAPL` probe is deliberately invalid and therefore cannot establish option entitlement.
+1. Measure live option tick cadence, field quality, reconnect behavior, and selected-scope coverage before enabling option-driven rules. A successful snapshot confirms endpoint access, not complete real-time OPRA operational readiness.
 
 ## Safety Boundaries
 

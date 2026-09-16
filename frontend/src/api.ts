@@ -118,6 +118,7 @@ export interface IngestionStatus {
   options: FeedActivity;
 }
 export interface OptionContractInput { instrument_id: string; underlying: string }
+export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
 
 async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -141,6 +142,7 @@ export const localApi = {
   ingestionStatus: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionStatus(fetcher, base),
   startIngestion: (stockSymbols: string[], optionContracts: OptionContractInput[] = [], fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/start", { stock_symbols: stockSymbols, option_contracts: optionContracts }, fetcher, base),
   stopIngestion: (fetcher: FetchLike = fetch, base = localApiBase()) => ingestionAction("/ingestion/stop", undefined, fetcher, base),
+  optionContracts: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
 };
 
 function safeCapability(value: unknown): ProbeCapability {

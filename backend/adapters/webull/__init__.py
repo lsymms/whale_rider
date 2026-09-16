@@ -1,6 +1,6 @@
 from .market import StockTickStream, StreamDisconnected, StreamRunReport
 
-__all__ = ["CapabilityProbe", "ProbeReport", "WebullClient", "WebullCredentials", "StockTickStream", "StreamDisconnected", "StreamRunReport", "ContractListError", "OptionContract", "OptionContractCatalog"]
+__all__ = ["CapabilityProbe", "ProbeReport", "WebullClient", "WebullCredentials", "StockTickStream", "StreamDisconnected", "StreamRunReport", "ContractListError", "OptionContract", "OptionContractCatalog", "OptionContractChoice", "WebullOptionContractLookup"]
 
 
 def __getattr__(name: str):
@@ -8,7 +8,7 @@ def __getattr__(name: str):
         from . import probe
 
         return getattr(probe, name)
-    if name in {"ContractListError", "OptionContract", "OptionContractCatalog"}:
+    if name in {"ContractListError", "OptionContract", "OptionContractCatalog", "OptionContractChoice", "WebullOptionContractLookup"}:
         from . import contracts
 
         return getattr(contracts, name)

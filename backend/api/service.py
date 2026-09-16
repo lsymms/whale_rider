@@ -11,6 +11,8 @@ from backend.domain.risk import calculate_exposure
 from backend.workers.capabilities import CapabilityProbeRunner
 from backend.workers.ingestion import OptionContract
 from backend.workers.ingestion_lifecycle import IngestionLifecycle
+from backend.adapters.webull.contracts import WebullOptionContractLookup
+from backend.adapters.webull.probe import WebullClient, WebullCredentials
 
 
 def utc_now() -> datetime:
@@ -31,12 +33,13 @@ class ImportDraft:
 class LocalApiService:
     """A side-effect-free facade: no Webull, AI, or Telegram calls are made here."""
 
-    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None) -> None:
+    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None, contract_lookup: WebullOptionContractLookup | None = None) -> None:
         self._snapshots: dict[str, PositionSnapshot] = {}
         self._drafts: dict[str, ImportDraft] = {}
         self._capability_runner = capability_runner or CapabilityProbeRunner()
         self._capability_report: dict[str, object] | None = None
         self._ingestion = ingestion or IngestionLifecycle()
+        self._contract_lookup = contract_lookup
 
     def capabilities(self) -> dict[str, object]:
         if self._capability_report is not None:
@@ -64,6 +67,12 @@ class LocalApiService:
 
     def stop_ingestion(self) -> dict[str, object]:
         return self._ingestion.stop().view()
+
+    def option_contracts(self, underlying: str) -> dict[str, object]:
+        if self._contract_lookup is None:
+            self._contract_lookup = WebullOptionContractLookup(WebullClient(WebullCredentials.from_local_env()))
+        choices = self._contract_lookup.list(underlying)
+        return {"underlying": underlying.strip().upper(), "contracts": [choice.as_dict() for choice in choices]}
 
     def current_snapshot(self, account_id: str) -> PositionSnapshot:
         try:

@@ -7,6 +7,7 @@ import {
   type ExposureReport,
   type ImportDraft,
   type IngestionStatus,
+  type OptionContractChoice,
   type OptionContractInput,
   type PositionSnapshot,
   type SuggestionsResponse,
@@ -256,8 +257,10 @@ function Settings() {
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
   const [ingestionBusy, setIngestionBusy] = useState(false);
   const [symbols, setSymbols] = useState("NVDA");
-  const [contractId, setContractId] = useState("");
-  const [contractUnderlying, setContractUnderlying] = useState("NVDA");
+  const [chainUnderlying, setChainUnderlying] = useState("NVDA");
+  const [chain, setChain] = useState<OptionContractChoice[]>([]);
+  const [selectedContract, setSelectedContract] = useState("");
+  const [chainBusy, setChainBusy] = useState(false);
   const [contracts, setContracts] = useState<OptionContractInput[]>([]);
   const [message, setMessage] = useState<Notice>(null);
 
@@ -290,13 +293,24 @@ function Settings() {
     finally { setIngestionBusy(false); }
   }
 
+  async function loadChain() {
+    setChainBusy(true);
+    try {
+      const result = await localApi.optionContracts(chainUnderlying.trim().toUpperCase());
+      setChain(result.contracts); setSelectedContract("");
+      setMessage({ tone: "good", text: `${result.contracts.length} listed Webull contracts loaded for ${result.underlying}.` });
+    } catch (error) { setChain([]); setMessage({ tone: "bad", text: errorText(error) }); }
+    finally { setChainBusy(false); }
+  }
+
   function addContract() {
-    const instrumentId = contractId.trim().toUpperCase();
-    const underlying = contractUnderlying.trim().toUpperCase();
-    if (!instrumentId || !underlying) { setMessage({ tone: "warn", text: "Enter the Webull option contract ID and its underlying symbol." }); return; }
+    const choice = chain.find((item) => item.instrument_id === selectedContract);
+    if (!choice) { setMessage({ tone: "warn", text: "Load a chain and choose a listed contract." }); return; }
+    const instrumentId = choice.instrument_id;
+    const underlying = choice.underlying;
     if (contracts.some((item) => item.instrument_id === instrumentId)) { setMessage({ tone: "warn", text: "That option contract is already selected." }); return; }
     setContracts((items) => [...items, { instrument_id: instrumentId, underlying }]);
-    setContractId("");
+    setSelectedContract("");
   }
 
   return (
@@ -311,8 +325,9 @@ function Settings() {
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Choose a small stock scope and option contracts selected from your Webull chain. Data remains read-only.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
         <label className="field-label" htmlFor="ingestion-symbols">Stock symbols (comma separated)</label><input id="ingestion-symbols" className="text-input" value={symbols} onChange={(event) => setSymbols(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"} />
         <div className="option-picker">
-          <div><label className="field-label" htmlFor="option-contract">Option contract from chain</label><p className="muted-copy">Paste the contract ID shown in the Webull option chain. The app polls only selected contracts.</p></div>
-          <div className="contract-fields"><input id="option-contract" className="text-input" placeholder="e.g. AAPL260918C00200000" value={contractId} onChange={(event) => setContractId(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"} /><input className="text-input underlying-input" aria-label="Option underlying" placeholder="Underlying" value={contractUnderlying} onChange={(event) => setContractUnderlying(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" disabled={ingestionBusy || ingestion?.state === "running"} onClick={addContract}>Add contract</button></div>
+          <div><label className="field-label" htmlFor="chain-underlying">Option chain</label><p className="muted-copy">Load currently listed, exact Webull contract IDs. The app never invents an option symbol and polls only your selected contracts.</p></div>
+          <div className="contract-fields"><input id="chain-underlying" className="text-input underlying-input" aria-label="Option-chain underlying" placeholder="Underlying" value={chainUnderlying} onChange={(event) => setChainUnderlying(event.target.value)} disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} onClick={() => void loadChain()}>{chainBusy ? "Loading…" : "Load chain"}</button></div>
+          {chain.length > 0 && <div className="contract-fields"><select className="text-input" aria-label="Listed Webull option contract" value={selectedContract} onChange={(event) => setSelectedContract(event.target.value)} disabled={ingestionBusy || ingestion?.state === "running"}><option value="">Choose a listed contract</option>{chain.map((contract) => <option key={contract.instrument_id} value={contract.instrument_id}>{contract.instrument_id} — {contract.expiry ?? "expiry unknown"} {contract.right ?? ""} {contract.strike ?? ""}</option>)}</select><button className="quiet" type="button" disabled={!selectedContract || ingestionBusy || ingestion?.state === "running"} onClick={addContract}>Add contract</button></div>}
           {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || ingestion?.state === "running"} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
         </div>
         <div className="action-row"><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button>{ingestion?.state === "running" ? <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(false)}>Stop ingestion</button> : <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(true)}>Start ingestion</button>}</div>

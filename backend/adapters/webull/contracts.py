@@ -12,6 +12,8 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any, Mapping, Sequence
 
+from .probe import HttpResponse, WebullClient
+
 
 class ContractListError(ValueError):
     """Raised when an operator contract list is incomplete or unsafe for a query."""
@@ -84,6 +86,79 @@ class OptionContractCatalog:
                 for contract in self.contracts
             ],
         }
+
+
+@dataclass(frozen=True, slots=True)
+class OptionContractChoice:
+    """Safe, exact contract data returned by Webull for local selection."""
+
+    instrument_id: str
+    underlying: str
+    expiry: str | None
+    right: str | None
+    strike: str | None
+
+    def as_dict(self) -> dict[str, str | None]:
+        return {"instrument_id": self.instrument_id, "underlying": self.underlying, "expiry": self.expiry, "right": self.right, "strike": self.strike}
+
+
+class WebullOptionContractLookup:
+    """Read-only option-chain lookup; it never derives a contract symbol."""
+
+    def __init__(self, client: WebullClient) -> None:
+        self._client = client
+
+    def list(self, underlying: str) -> tuple[OptionContractChoice, ...]:
+        response = self._client.list_option_contracts(underlying)
+        if not 200 <= response.status < 300:
+            raise ValueError(f"Webull option-chain lookup failed with HTTP {response.status}")
+        choices: list[OptionContractChoice] = []
+        for item in _contract_items(response):
+            choice = _choice(item, underlying.strip().upper())
+            if choice is not None:
+                choices.append(choice)
+        # Keep the browser response bounded even when an underlying has a
+        # very large listed chain. The IDs are provider-returned, never made up.
+        return tuple(choices[:500])
+
+
+def _contract_items(response: HttpResponse) -> Sequence[Mapping[str, object]]:
+    body = response.body
+    if not isinstance(body, Mapping):
+        return ()
+    for container in (body, body.get("data")):
+        if isinstance(container, list):
+            return tuple(item for item in container if isinstance(item, Mapping))
+        if isinstance(container, Mapping):
+            for key in ("items", "contracts", "data"):
+                values = container.get(key)
+                if isinstance(values, list):
+                    return tuple(item for item in values if isinstance(item, Mapping))
+    return ()
+
+
+def _choice(value: Mapping[str, object], requested_underlying: str) -> OptionContractChoice | None:
+    identifier = next((str(value[key]).strip().upper() for key in ("option_symbol", "symbol", "instrument_id") if value.get(key) is not None and str(value[key]).strip()), "")
+    underlying = str(value.get("underlying_symbol", value.get("underlying", requested_underlying))).strip().upper()
+    if not _SYMBOL.fullmatch(identifier) or not _UNDERLYING.fullmatch(underlying):
+        return None
+    expiry = _safe_text(value.get("expiration_date", value.get("expiry_date", value.get("expiration"))), r"^\d{4}-\d{2}-\d{2}$")
+    right = _safe_text(value.get("option_type", value.get("right")), r"^(CALL|PUT)$")
+    strike = _safe_decimal(value.get("strike_price", value.get("strike")))
+    return OptionContractChoice(identifier, underlying, expiry, right, strike)
+
+
+def _safe_text(value: object, pattern: str) -> str | None:
+    text = str(value).strip().upper() if value is not None else ""
+    return text if re.fullmatch(pattern, text) else None
+
+
+def _safe_decimal(value: object) -> str | None:
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return format(number, "f") if number.is_finite() and number > 0 else None
 
 
 def _parse_contract(value: Mapping[str, object]) -> OptionContract:

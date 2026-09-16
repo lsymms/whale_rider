@@ -130,6 +130,20 @@ class WebullClient:
             raise ValueError("Webull probe attempted a non-allowlisted endpoint.")
         return self._transport(self._signed_request(path))
 
+    def list_option_contracts(self, underlying: str) -> HttpResponse:
+        """List exact provider option identifiers for one selected underlying.
+
+        This is a read-only instrument lookup, deliberately separate from the
+        small capability-probe allowlist and from every trading endpoint.
+        """
+        symbol = underlying.strip().upper()
+        if not re.fullmatch(r"[A-Z.]{1,12}", symbol):
+            raise ValueError("underlying must contain 1-12 uppercase letters or dots")
+        path = "/trading/instruments/options/contracts/list?" + urllib.parse.urlencode({
+            "category": "US_OPTION", "underlying_symbols": symbol, "status": "LISTING",
+        })
+        return self._transport(self._signed_request(path, version="v3"))
+
     def get_option_ticks(self, instrument_id: str) -> HttpResponse:
         """Read an explicitly selected option's executions; never broad-scan.
 
@@ -141,7 +155,7 @@ class WebullClient:
             f"/market-data/options/ticks/list?symbols={symbol}&category=US_OPTION"
         ))
 
-    def _signed_request(self, path: str) -> HttpRequest:
+    def _signed_request(self, path: str, *, version: str = "v2") -> HttpRequest:
         timestamp = self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         signing_headers = {
             "host": self.credentials.host,
@@ -165,7 +179,7 @@ class WebullClient:
                 **signing_headers,
                 "x-access-token": self.credentials.access_token,
                 "x-signature": signature,
-                "x-version": "v2",
+                "x-version": version,
             },
         )
 

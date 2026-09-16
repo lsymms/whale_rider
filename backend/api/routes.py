@@ -115,6 +115,15 @@ async def stop_ingestion(request: Request) -> dict[str, object]:
     return service(request).stop_ingestion()
 
 
+@router.get("/option-contracts")
+async def option_contracts(underlying: str, request: Request) -> dict[str, object]:
+    """Explicit, read-only option-chain selection; no order endpoint is reachable."""
+    try:
+        return service(request).option_contracts(underlying)
+    except ValueError as error:
+        raise failure(error) from error
+
+
 @router.post("/rules/simulate")
 async def simulate_rule(payload: dict[str, object]) -> dict[str, object]:
     try:

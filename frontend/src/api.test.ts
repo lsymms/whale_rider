@@ -117,4 +117,13 @@ describe("local browser API client", () => {
     };
     expect(feedRows(status)[1]).toEqual({ label: "Option polling", detail: "degraded — INVALID_SYMBOL: AAPL260918C00200000 / Awaiting first event" });
   });
+
+  it("loads provider-returned option contracts through the same-origin local API", async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+    const fetcher: FetchLike = async (path, options) => { calls.push([path, options]); return response({ underlying: "NVDA", contracts: [{ instrument_id: "NVDA260918C00150000", underlying: "NVDA", expiry: "2026-09-18", right: "CALL", strike: "150" }] }); };
+    const result = await localApi.optionContracts("NVDA", fetcher, "/api/v1");
+    expect(result.contracts[0].instrument_id).toBe("NVDA260918C00150000");
+    expect(calls[0][0]).toBe("/api/v1/option-contracts?underlying=NVDA");
+    expect(calls[0][1]?.credentials).toBe("same-origin");
+  });
 });
