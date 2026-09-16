@@ -34,7 +34,6 @@ if ([string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir = $localRoot }
 $env:APP_HOST = "127.0.0.1"
 $env:APP_PORT = "$ApiPort"
 $env:APP_RUNTIME_DIR = $RuntimeDir
-$env:WEBULL_OPENAPI_TOKEN_DIR = Join-Path $localRoot "sdk-tokens"
 $env:PYTHONPATH = "$root;$dependencyDir" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
 $env:VITE_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
 

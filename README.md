@@ -53,7 +53,7 @@ To exercise the live, read-only account, stock, and option snapshot checks after
 
 A production token starts as pending: complete the prompt in **Webull app > Menu > Messages > OpenAPI Notifications > Check Now**, then enter the SMS code within five minutes. Webull documents this lifecycle and the requirement to reuse active tokens in its [token guide](https://developer.webull.com/apis/docs/authentication/token/).
 
-The official streaming SDK maintains its own verified token. `scripts/start.ps1` and `scripts/dev.ps1` store it outside the repository at `%LOCALAPPDATA%\WhaleRider\sdk-tokens`; do not copy that token into `.env`, source control, logs, or messages. The SDK reuses this local token across server restarts until Webull invalidates it.
+The stock-streaming SDK uses `WEBULL_SDK_STREAMING_TOKEN` from the ignored `.env`. Copy the first line from `%LOCALAPPDATA%\WhaleRider\sdk-tokens\token.txt` to that setting once after Webull approves it. Whale Rider supplies that approved token directly to every new stream client, rather than asking the SDK to create a replacement token on each ingestion start. Never commit or send the token in a message.
 
 ## Telegram message helper
 

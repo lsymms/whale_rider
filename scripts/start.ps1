@@ -49,9 +49,6 @@ $env:APP_HOST = "127.0.0.1"
 $env:APP_PORT = "$Port"
 $env:APP_RUNTIME_DIR = $RuntimeDir
 $env:APP_FRONTEND_DIR = Join-Path $frontendMirror "dist"
-# The official SDK persists its independently verified streaming token here.
-# Keep it outside the repository and reuse it across local server restarts.
-$env:WEBULL_OPENAPI_TOKEN_DIR = Join-Path $localRoot "sdk-tokens"
 $env:PYTHONPATH = "$root;$dependencyDir" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
 
 & $python -m uvicorn backend.app:app --host 127.0.0.1 --port $Port

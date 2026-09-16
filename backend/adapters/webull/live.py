@@ -4,10 +4,10 @@ from __future__ import annotations
 from collections import deque
 from datetime import UTC, datetime
 from threading import Condition
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from backend.adapters.webull.market import StockStreamSession, StreamDisconnected, StockTickStream
-from backend.adapters.webull.probe import WebullClient, WebullCredentials
+from backend.adapters.webull.probe import WebullClient, WebullConfigurationError, WebullCredentials
 from backend.domain.market import Journal
 from backend.workers.ingestion import IngestionWorker, OptionTickScheduler, WebullOptionTickFetcher
 
@@ -39,20 +39,36 @@ def sdk_tick_to_execution(value: Any) -> Mapping[str, Any] | None:
 class SdkStockSession(StockStreamSession):
     """Adapt the official blocking MQTT SDK to the bounded stream contract."""
 
-    def __init__(self, credentials: WebullCredentials, symbols: Sequence[str]) -> None:
-        try:
-            from webull.data.common.category import Category
-            from webull.data.common.subscribe_type import SubscribeType
-            from webull.data.data_streaming_client import DataStreamingClient
-        except ImportError as error:  # surfaced in ingestion status, never silently downgraded
-            raise StreamDisconnected("webull-openapi-python-sdk is not installed") from error
+    def __init__(
+        self,
+        credentials: WebullCredentials,
+        streaming_token: str,
+        symbols: Sequence[str],
+        client_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        if client_factory is None:
+            try:
+                from webull.data.common.category import Category
+                from webull.data.common.subscribe_type import SubscribeType
+                from webull.data.data_streaming_client import DataStreamingClient
+            except ImportError as error:  # surfaced in ingestion status, never silently downgraded
+                raise StreamDisconnected("webull-openapi-python-sdk is not installed") from error
+            factory = DataStreamingClient
+        else:
+            Category = SubscribeType = None
+            factory = client_factory
         self._messages: deque[Mapping[str, Any]] = deque()
         self._condition = Condition()
         self._closed = False
         mqtt_host = "data-api.webull.com" if credentials.host == "api.webull.com" else "data-api.sandbox.webull.com"
-        self._client = DataStreamingClient(credentials.app_key, credentials.app_secret, "us", "whale-rider", http_host=credentials.host, mqtt_host=mqtt_host)
+        self._client = factory(credentials.app_key, credentials.app_secret, "us", "whale-rider", http_host=credentials.host, mqtt_host=mqtt_host)
+        # The SDK's default initializer creates a token on every fresh client.
+        # Use the locally configured, already-approved token instead so a
+        # stop/start cycle does not initiate another mobile-approval flow.
+        self._client._init_client = lambda: self._client.api_client.set_token(streaming_token)
 
         def on_connect(client: Any, _api_client: Any, _session_id: Any) -> None:
+            assert Category is not None and SubscribeType is not None
             client.subscribe(list(symbols), Category.US_STOCK.name, [SubscribeType.TICK.name])
 
         def on_message(_client: Any, _topic: str, quotes: Any) -> None:
@@ -93,9 +109,20 @@ class SdkStockSession(StockStreamSession):
 def build_live_operations(credentials: WebullCredentials | None = None) -> IngestionWorker:
     """Build only read-only data operations; credentials are never returned or logged."""
     configured = credentials or WebullCredentials.from_local_env()
+    streaming_token = _streaming_token_from_local_env()
     journal = Journal()
     client = WebullClient(configured)
     return IngestionWorker(
-        StockTickStream(lambda symbols: SdkStockSession(configured, symbols), journal, lambda: datetime.now(UTC)),
+        StockTickStream(lambda symbols: SdkStockSession(configured, streaming_token, symbols), journal, lambda: datetime.now(UTC)),
         OptionTickScheduler(WebullOptionTickFetcher(client), journal, lambda: datetime.now(UTC)),
     )
+
+
+def _streaming_token_from_local_env() -> str:
+    """Load the independently approved SDK stream token without exposing it."""
+    import os
+
+    token = os.environ.get("WEBULL_SDK_STREAMING_TOKEN", "").strip()
+    if not token:
+        raise WebullConfigurationError("Missing required Webull configuration: WEBULL_SDK_STREAMING_TOKEN.")
+    return token
