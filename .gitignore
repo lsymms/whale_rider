@@ -28,3 +28,6 @@ coverage/
 .DS_Store
 Thumbs.db
 *.tsbuildinfo
+
+# Webull SDK runtime logs
+webull_data_streaming_sdk.log*
