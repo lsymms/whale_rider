@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Whale Rider — hanging on</title>
+  <title>Whale Rider â€” hanging on</title>
   <rect width="64" height="64" rx="15" fill="#0b1829"/>
   <!-- An asymmetric, raised forked tail gives the bucking whale its silhouette. -->
   <path d="M37 39c7 0 12-5 12-12-7-1-11-6-10-13 7 0 12 4 14 9 1-7 4-11 9-13 2 10-1 17-8 20-1 13-7 21-18 23Z" fill="#55dbc2"/>
@@ -12,4 +12,4 @@
   <circle cx="19" cy="8" r="3.3" fill="#f8d390"/>
   <path d="m21 14 6 8-7 4-5-3m12-1 5 4 2 7M23 17l7-2 4 5M22 15l-8 1-4-7" fill="none" stroke="#f8d390" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="m5 17 2 3m30-12 2-3" fill="none" stroke="#f8d390" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>
-</svg>
+</svg>
