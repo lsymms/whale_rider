@@ -1,31 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Whale Rider — hanging on</title>
-  <rect width="64" height="64" rx="15" fill="#0b1829"/>
-  <!-- An asymmetric, raised forked tail gives the bucking whale its silhouette. -->
-  <path d="M37 39c7 0 12-5 12-12-7-1-11-6-10-13 7 0 12 4 14 9 1-7 4-11 9-13 2 10-1 17-8 20-1 13-7 21-18 23Z" fill="#55dbc2"/>
-  <path d="M51 29c1 10-3 18-11 22l-3-8c8-2 12-7 14-14Z" fill="#239eaa"/>
-  <path d="M6 38c0-10 8-17 19-17 12 0 20 9 20 19 0 10-9 17-21 16C13 55 6 48 6 38Z" fill="#55dbc2"/>
-  <path d="M9 44c9 6 21 7 32-1-2 9-10 13-19 11-6-1-10-5-13-10Z" fill="#239eaa"/>
-  <path d="M25 43c1 6 5 11 11 13l1-12Z" fill="#13848d"/>
-  <circle cx="15" cy="36" r="2.4" fill="#0b1829"/>
-  <!-- Compact rider with overlapping joints and curved, continuous limbs. -->
-  <g transform="translate(7 6) scale(.76)">
-    <!-- Far leg hooks over the back; the near leg hangs down. -->
-    <path d="M24 23Q21 29 16 26L13 24" fill="none" stroke="#e8b78e" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M13 24l-3-1" fill="none" stroke="#e6edf2" stroke-width="4" stroke-linecap="round"/>
-    <path d="M25 22q6 1 7 6l-1 7" fill="none" stroke="#f5c79c" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m31 35 3 2" fill="none" stroke="#e6edf2" stroke-width="4" stroke-linecap="round"/>
-    <path d="M20 20q5-2 9 2l2 4-5 2-3-4-3 3-4-3Z" fill="#dce6eb"/>
-    <!-- Arms meet inside the shirt shoulders, with soft bends at the elbows. -->
-    <path d="M20 14q-5 3-7-1l-3-5" fill="none" stroke="#f5c79c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M25 14q6-1 7 3l2 7" fill="none" stroke="#e8b78e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <ellipse cx="34.5" cy="24.5" rx="2.7" ry="1.7" fill="#f5c79c"/>
-    <path d="M18 12q3-2 6 0l3 5 2 5q-5 3-9 0l-2-6Z" fill="#ee9952"/>
-    <path d="M22 18q2 3 6 3l1 1q-4 3-8 0Z" fill="#d67b43"/>
-    <path d="m21 10 1 3" stroke="#e8b78e" stroke-width="3.5" stroke-linecap="round"/>
-    <ellipse cx="20" cy="7.5" rx="3.7" ry="4.2" transform="rotate(-14 20 7.5)" fill="#f5c79c"/>
-    <path d="M16.3 8q-2-6 3-6 5 0 4.5 5-3 0-5-2l-1 3Z" fill="#784c38"/>
-    <path d="m23 7 1.7 2-2 .4" fill="#f5c79c"/>
-    <circle cx="22" cy="7.4" r=".55" fill="#263347"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<title>Whale Rider</title>
+<defs>
+ <linearGradient id="sun" x2="0.8" y2="1"><stop stop-color="#ffe77c"/><stop offset="1" stop-color="#ffa72a"/></linearGradient>
+ <linearGradient id="sea" x2="0.7" y2="1"><stop stop-color="#23d9df"/><stop offset="1" stop-color="#0754a1"/></linearGradient>
+ <linearGradient id="whale" x2="0.4" y2="1"><stop stop-color="#238ed8"/><stop offset="1" stop-color="#063d89"/></linearGradient>
+ <clipPath id="badge"><circle cx="64" cy="64" r="61"/></clipPath>
+</defs>
+<g clip-path="url(#badge)">
+ <circle cx="64" cy="64" r="61" fill="url(#sun)"/>
+ <circle cx="74" cy="48" r="30" fill="#fff0a1" opacity=".65"/>
+ <path d="M0 74Q20 52 38 73T79 73T130 58V130H0Z" fill="url(#sea)"/>
+ <!-- A compact rider leans forward, with joined limbs in a single dark silhouette. -->
+ <path d="M63 39c-3-1-5-4-4-7 1-4 6-5 9-2 2 2 1 5-1 7l1 5 6 7 8 2-1 3-10-2-7-6-4 10 11 2 2 9-4 1-3-7-13-1c-3-1-3-4-1-7l7-10 1-5Z" fill="#092953"/>
+ <path d="M60 30c-5 0-7 5-12 3 3 5 8 6 12 1Z" fill="#092953"/>
+ <!-- Raised tail, curved back and upturned head. -->
+ <path d="M26 67C19 54 27 45 25 36 17 36 11 29 12 22c10-2 17 4 19 10 5-7 12-9 20-7-1 10-8 16-17 15-7 18 0 24 17 23 19-1 34-13 48-21 12-7 22-6 24 3 4 18-14 42-34 52-23 12-51 1-63-30Z" fill="url(#whale)" stroke="#082c60" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M34 43c-5 14 3 24 20 23 23-2 41-20 55-23 5-1 9 0 11 2" fill="none" stroke="#67d9f6" stroke-width="2.7" stroke-linecap="round"/>
+ <path d="M121 49c-13-3-26 13-33 26-11 19-32 24-48 14 14 17 35 20 54 5 15-12 26-29 27-45Z" fill="#d8f6ff"/>
+ <path d="M113 59c-9 20-23 35-42 39m31-32c-10 17-23 27-36 29" fill="none" stroke="#7ccfe9" stroke-width="2" stroke-linecap="round"/>
+ <path d="M86 63q7-7 10-1" fill="none" stroke="#082c60" stroke-width="3" stroke-linecap="round"/>
+ <path d="M78 77c-11-5-19 3-25 12-5 7-12 9-18 11 8 7 21 6 30-1 6-5 9-15 13-22Z" fill="#1477c2" stroke="#082c60" stroke-width="2.3" stroke-linejoin="round"/>
+ <path d="M38 101c16 3 25-5 33-16" fill="none" stroke="#b8efff" stroke-width="2.5" stroke-linecap="round"/>
+ <!-- Broad wave ribbons hold their shape even at favicon scale. -->
+ <path d="M0 92c18-20 30 14 54 17 27 5 48-17 75-9v30H0Z" fill="#0864aa"/>
+ <path d="M0 90c20-16 31 20 58 20 28 1 41-22 71-11-31-4-46 20-74 18C28 115 16 88 0 96Z" fill="#28d0e2"/>
+ <path d="M4 89c18-8 32 23 56 21 26 0 42-20 64-12" fill="none" stroke="#e3fcff" stroke-width="2.5" stroke-linecap="round"/>
+ <path d="M14 65c-10-13-10-19-5-21 7-2 10 8 5 21m23-44c-2-9 1-15 5-13 4 2 1 6-5 13" fill="#1abddc"/>
+</g>
+<circle cx="64" cy="64" r="61" fill="none" stroke="#092953" stroke-width="2"/>
 </svg>
