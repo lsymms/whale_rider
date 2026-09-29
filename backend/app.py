@@ -12,14 +12,17 @@ from backend.api import LocalApiService, router
 from backend.config import Settings
 from backend.storage import Database
 from backend.workers.ingestion_lifecycle import IngestionLifecycle, IngestionOperations
-from backend.adapters.webull.live import build_live_operations
-from backend.adapters.webull.probe import WebullConfigurationError
+from backend.adapters.webull.probe import WebullConfigurationError, WebullClient, WebullCredentials
+from backend.adapters.webull.contracts import WebullOptionContractLookup
+from backend.storage.monitor import MonitorStore
+from backend.workers.monitor import BackendMonitor
 
 
 def create_app(
     settings: Settings | None = None,
     frontend_dir: Path | None = None,
     ingestion_operations: IngestionOperations | None = None,
+    monitor_client=None,
 ) -> FastAPI:
     configured = settings or Settings.from_env()
     database = Database(configured.database_path)
@@ -31,16 +34,25 @@ def create_app(
         database.migrate()
         app.state.database = database
         app.state.settings = configured
-        # Constructing the SDK client is inert; it opens MQTT only after the
-        # operator starts ingestion. Test hosts and missing credentials stay idle.
-        operations = ingestion_operations
-        if operations is None and configured.environment != "test":
+        store = MonitorStore(database)
+        client = monitor_client
+        if client is None and configured.environment != "test":
             try:
-                operations = build_live_operations()
+                client = WebullClient(WebullCredentials.from_local_env())
             except WebullConfigurationError:
-                operations = None
-        app.state.local_api = LocalApiService(ingestion=IngestionLifecycle(operations), journal=getattr(operations, "journal", None))
-        yield
+                pass
+        environment = getattr(getattr(client, "credentials", None), "environment", None)
+        monitor = BackendMonitor(store, client, interval=2.6 if environment in {"sandbox", "uat", "test"} else 1.3)
+        # Legacy injected operations remain available for isolated domain tests.
+        operations = ingestion_operations
+        lifecycle = IngestionLifecycle(operations)
+        app.state.local_api = LocalApiService(ingestion=lifecycle, journal=getattr(operations, "journal", None), monitor_store=store, monitor=monitor if operations is None else None, contract_lookup=WebullOptionContractLookup(client) if client is not None else None)
+        monitor.start()
+        try:
+            yield
+        finally:
+            monitor.stop()
+            lifecycle.stop()
 
     app = FastAPI(title="Whale Rider", version="0.1.0", lifespan=lifespan)
 

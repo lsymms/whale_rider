@@ -109,14 +109,24 @@ class WebullOptionContractLookup:
         self._client = client
 
     def list(self, underlying: str) -> tuple[OptionContractChoice, ...]:
-        response = self._client.list_option_contracts(underlying)
-        if not 200 <= response.status < 300:
-            raise ValueError(f"Webull option-chain lookup failed with HTTP {response.status}")
         choices: list[OptionContractChoice] = []
-        for item in _contract_items(response):
-            choice = _choice(item, underlying.strip().upper())
-            if choice is not None:
-                choices.append(choice)
+        cursor, seen = None, set()
+        while True:
+            response = self._client.list_option_contracts(underlying, pagination_key=cursor) if cursor else self._client.list_option_contracts(underlying)
+            if not 200 <= response.status < 300:
+                raise ValueError(f"Webull option-chain lookup failed with HTTP {response.status}")
+            for item in _contract_items(response):
+                choice = _choice(item, underlying.strip().upper())
+                if choice is not None:
+                    choices.append(choice)
+            cursor = response.body.get("pagination_key") if isinstance(response.body, Mapping) else None
+            if not cursor:
+                break
+            if cursor in seen:
+                raise ValueError("Webull option chain repeated a pagination cursor")
+            seen.add(cursor)
+            import time
+            time.sleep(1.3)
         # Preserve every contract returned by Webull. The IDs are
         # provider-returned, never made up; provider pagination remains the
         # only response-size boundary.
@@ -125,6 +135,8 @@ class WebullOptionContractLookup:
 
 def _contract_items(response: HttpResponse) -> Sequence[Mapping[str, object]]:
     body = response.body
+    if isinstance(body, list):
+        return tuple(item for item in body if isinstance(item, Mapping))
     if not isinstance(body, Mapping):
         return ()
     for container in (body, body.get("data")):

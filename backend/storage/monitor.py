@@ -1,0 +1,217 @@
+"""Durable watch preferences and bounded per-instrument trade retention."""
+from __future__ import annotations
+
+from collections import Counter
+from contextlib import closing
+from datetime import UTC, datetime
+import csv
+import io
+import hashlib
+import json
+import re
+
+from backend.adapters.webull.market import normalize_webull_tick
+from backend.domain.market import SourceMode
+from backend.storage.trade_query import TradeQuery
+
+
+def validate_settings(value):
+    if not isinstance(value, dict) or set(value) - {"stock_symbols", "option_contracts", "option_chains"}:
+        raise ValueError("settings must contain stock_symbols, option_contracts, and option_chains")
+    def symbols(items):
+        if not isinstance(items, list) or not all(isinstance(s, str) and re.fullmatch(r"[A-Za-z][A-Za-z.-]{0,11}", s.strip()) for s in items):
+            raise ValueError("tickers must use letters, dots, or hyphens")
+        return list(dict.fromkeys(s.strip().upper() for s in items))
+    stocks = symbols(value.get("stock_symbols", []))
+    chains = symbols(value.get("option_chains", []))
+    contracts = value.get("option_contracts", [])
+    if not isinstance(contracts, list):
+        raise ValueError("option_contracts must be a list")
+    result = {}
+    for item in contracts:
+        if not isinstance(item, dict) or not isinstance(item.get("instrument_id"), str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", item["instrument_id"]):
+            raise ValueError("invalid option contract")
+        underlying = symbols([item.get("underlying")])[0]
+        identifier = item["instrument_id"].upper()
+        if identifier in result and result[identifier]["underlying"] != underlying:
+            raise ValueError("conflicting option underlying")
+        result[identifier] = {"instrument_id": identifier, "underlying": underlying}
+    return {"stock_symbols": stocks, "option_contracts": list(result.values()), "option_chains": chains}
+
+
+class MonitorStore:
+    def __init__(self, database, retention=10_000):
+        self.database, self.retention = database, retention
+
+    def settings(self):
+        with closing(self.database.connect()) as db:
+            row = db.execute("SELECT value_json FROM settings WHERE key='watch_settings'").fetchone()
+        return json.loads(row[0]) if row else validate_settings({})
+
+    def save_settings(self, value):
+        value = validate_settings(value)
+        with closing(self.database.connect()) as db, db:
+            db.execute("INSERT INTO settings(key,value_json) VALUES('watch_settings',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP", (json.dumps(value),))
+        return value
+
+    def coverage(self):
+        with closing(self.database.connect()) as db:
+            return [json.loads(row[0]) for row in db.execute("SELECT value_json FROM monitor_coverage")]
+
+    def record_coverage(self, asset, instrument, value):
+        value = {**value, "asset_type": asset, "instrument": instrument}
+        with closing(self.database.connect()) as db, db:
+            db.execute("INSERT INTO monitor_coverage VALUES(?,?,?) ON CONFLICT(asset_type,instrument) DO UPDATE SET value_json=excluded.value_json", (asset, instrument, json.dumps(value)))
+
+    def has_ingestion_history(self, asset, instrument):
+        with closing(self.database.connect()) as db:
+            return db.execute("SELECT 1 FROM tick_ingestion_state WHERE asset_type=? AND instrument=?", (asset, instrument)).fetchone() is not None
+
+    def enrich_contracts(self, contracts):
+        """Resolve saved option ticks even after they leave the provider's window."""
+        inventory = {item["instrument_id"]: item for item in contracts}
+        with closing(self.database.connect()) as db:
+            instruments = [row[0] for row in db.execute("SELECT DISTINCT instrument FROM watched_ticks WHERE asset_type='option'")]
+        for instrument in instruments:
+            item = inventory.get(instrument)
+            if not item or not item.get("metadata"):
+                continue
+            with closing(self.database.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                rows = db.execute("SELECT id,record_json FROM watched_ticks WHERE asset_type='option' AND instrument=?", (instrument,)).fetchall()
+                for row in rows:
+                    previous = json.loads(row["record_json"])
+                    if previous["contract_metadata"] == item["metadata"]:
+                        continue
+                    tick = previous["raw"]
+                    record = self._tick_record("option", instrument, item["underlying"], tick, tick.get("execution_id", tick.get("id")), item["metadata"], previous["feed_metadata"], previous["source_mode"], datetime.now(UTC))
+                    record["received_at"] = previous["received_at"]
+                    # Address the retained row itself. Recomputing occurrence
+                    # identities from a pruned batch can target the wrong print.
+                    db.execute("UPDATE watched_ticks SET notional=?,record_json=? WHERE id=?", (float(record["notional"]) if record["notional"] else None, json.dumps(record, default=str), row["id"]))
+
+    def ingest(self, asset, instrument, underlying, ticks, *, metadata=None, feed_metadata=None, source="polled"):
+        now = datetime.now(UTC)
+        occurrences = Counter()
+        candidates = []
+        for tick in ticks:
+            raw = json.dumps(tick, sort_keys=True, default=str, separators=(",", ":"))
+            digest = hashlib.sha256(raw.encode()).hexdigest()
+            occurrences[digest] += 1
+            provider_id = tick.get("execution_id", tick.get("id"))
+            # Preserve same-shaped prints within one provider batch. Across polls,
+            # absent provider IDs this is explicitly a best-effort observation key.
+            identity = f"id:{provider_id}" if provider_id is not None else f"hash:{digest}:{occurrences[digest]}"
+            candidates.append((identity, tick, provider_id))
+        added = 0
+        with closing(self.database.connect()) as db, db:
+            # Serialize receipt claims, payload writes, pruning, and the history
+            # checkpoint. A failure rolls all of them back, making retries safe.
+            db.execute("BEGIN IMMEDIATE")
+            for identity, tick, provider_id in candidates:
+                fresh = db.execute("INSERT OR IGNORE INTO tick_ingestion_receipts VALUES(?,?,?)", (asset, instrument, identity)).rowcount == 1
+                previous = None
+                if not fresh:
+                    if not metadata:
+                        continue
+                    row = db.execute("SELECT record_json FROM watched_ticks WHERE asset_type=? AND instrument=? AND identity=?", (asset, instrument, identity)).fetchone()
+                    if row is None:
+                        continue  # A retained receipt must not resurrect a pruned tick.
+                    previous = json.loads(row[0])
+                    if previous["contract_metadata"] == metadata:
+                        continue
+                record = self._tick_record(asset, instrument, underlying, tick, provider_id, metadata, feed_metadata, source, now)
+                notional = float(record["notional"]) if record["notional"] else None
+                if fresh:
+                    db.execute("INSERT INTO watched_ticks(asset_type,instrument,underlying,identity,event_time,notional,record_json) VALUES(?,?,?,?,?,?,?)", (asset, instrument, underlying, identity, record["observed_at"], notional, json.dumps(record, default=str)))
+                    added += 1
+                else:
+                    # Metadata enrichment updates a retained observation in place;
+                    # it is not ingestion and must not increment appended counts.
+                    for key in ("received_at", "feed_metadata", "source_mode"):
+                        record[key] = previous[key]
+                    db.execute("UPDATE watched_ticks SET notional=?,record_json=? WHERE asset_type=? AND instrument=? AND identity=?", (notional, json.dumps(record, default=str), asset, instrument, identity))
+            db.execute("DELETE FROM watched_ticks WHERE asset_type=? AND instrument=? AND id NOT IN (SELECT id FROM watched_ticks WHERE asset_type=? AND instrument=? ORDER BY notional DESC,event_time DESC,id DESC LIMIT ?)", (asset,instrument,asset,instrument,self.retention))
+            db.execute("INSERT INTO tick_ingestion_state VALUES(?,?,?) ON CONFLICT(asset_type,instrument) DO UPDATE SET processed_at=excluded.processed_at", (asset, instrument, now.isoformat()))
+        return added
+
+    @staticmethod
+    def _tick_record(asset, instrument, underlying, tick, provider_id, metadata, feed_metadata, source, now):
+        enriched = dict(tick)
+        multiplier = (metadata or {}).get("multiplier")
+        if multiplier is not None:
+            enriched.setdefault("multiplier", multiplier)
+        record = {"ticker": underlying, "instrument": instrument, "asset_type": asset,
+                  "raw": tick, "contract_metadata": metadata or {}, "feed_metadata": feed_metadata or {}, "received_at": now.isoformat(),
+                  "identity_reliable": provider_id is not None, "source_mode": source,
+                  "quantity": None, "price": None,
+                  "notional": None, "observed_at": None}
+        try:
+            event = normalize_webull_tick(enriched, asset_type=asset, received_at=now, source_mode=SourceMode.POLLED, instrument_id=instrument, underlying=underlying)
+            record.update(quantity=str(event.quantity), price=str(event.price),
+                          notional=str(event.notional) if event.notional is not None else None,
+                          observed_at=event.event_time.isoformat(),
+                          price_multiplier=str(event.price_multiplier) if event.price_multiplier else None)
+        except (ValueError, TypeError, OverflowError, OSError):
+            record["normalization_error"] = "unrecognized_trade_fields"
+        return record
+
+    @staticmethod
+    def _watched_tickers(settings, query):
+        watched = list(dict.fromkeys(settings["stock_symbols"] + settings["option_chains"] + [c["underlying"] for c in settings["option_contracts"]]))
+        if query.ticker is not None and query.ticker not in watched:
+            raise ValueError("ticker must be watched")
+        return watched
+
+    @staticmethod
+    def _trade_sql(db, settings, resolved_options, query):
+        stocks = set(settings["stock_symbols"])
+        contracts = {c["instrument_id"] for c in resolved_options} | {c["instrument_id"] for c in settings["option_contracts"]}
+        # Temporary scope tables avoid SQLite's bind-parameter limit for chains.
+        db.execute("CREATE TEMP TABLE scope(asset TEXT, instrument TEXT, PRIMARY KEY(asset,instrument))")
+        db.executemany("INSERT OR IGNORE INTO scope VALUES(?,?)", [("stock", s) for s in stocks] + [("option", s) for s in contracts])
+        db.execute("CREATE TEMP TABLE chains(symbol TEXT PRIMARY KEY)")
+        db.executemany("INSERT INTO chains VALUES(?)", [(s,) for s in settings["option_chains"]])
+        where = "t.notional IS NOT NULL AND (EXISTS(SELECT 1 FROM scope s WHERE s.asset=t.asset_type AND s.instrument=t.instrument) OR (t.asset_type='option' AND t.underlying IN (SELECT symbol FROM chains)))"
+        clauses, values, order = query.sql()
+        if clauses:
+            where += " AND " + " AND ".join(clauses)
+        return where, values, order
+
+    def biggest(self, settings, resolved_options, ticker=None, asset_type=None, limit=20, *, query=None):
+        query = query or TradeQuery(ticker=ticker, asset_type=asset_type, page_size=limit)
+        watched = self._watched_tickers(settings, query)
+        with closing(self.database.connect()) as db:
+            # Count and page use the same read snapshot while ingestion continues.
+            db.execute("BEGIN")
+            where, values, order = self._trade_sql(db, settings, resolved_options, query)
+            total = db.execute(f"SELECT COUNT(*) FROM watched_ticks t WHERE {where}", values).fetchone()[0]
+            rows = db.execute(f"SELECT t.id,t.record_json FROM watched_ticks t WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", [*values, query.page_size, (query.page - 1) * query.page_size]).fetchall()
+        trades = [{**json.loads(row["record_json"]), "id": str(row["id"])} for row in rows]
+        return {"watched_tickers": watched, "ticker": query.ticker, "asset_type": query.asset_type, "trades": trades,
+                "page": query.page, "page_size": query.page_size, "total": total,
+                "total_pages": (total + query.page_size - 1) // query.page_size}
+
+    def trades_csv(self, settings, resolved_options, query):
+        self._watched_tickers(settings, query)  # Validate before starting the response.
+        def generate():
+            with closing(self.database.connect()) as db:
+                db.execute("BEGIN")
+                where, values, order = self._trade_sql(db, settings, resolved_options, query)
+                rows = db.execute(f"SELECT t.id,t.record_json FROM watched_ticks t WHERE {where} ORDER BY {order}", values)
+                buffer = io.StringIO(newline="")
+                writer = csv.writer(buffer)
+                writer.writerow(["id", "ticker", "instrument", "asset_type", "size", "size_unit", "price", "notional_usd", "observed_at_utc", "received_at_utc", "price_multiplier", "source_mode", "identity_reliable", "tick_metadata", "contract_metadata", "feed_metadata"])
+                yield buffer.getvalue()
+                buffer.seek(0); buffer.truncate(0)
+                for row in rows:
+                    item = json.loads(row["record_json"])
+                    values = [row["id"], item["ticker"], item["instrument"], item["asset_type"], item["quantity"], "shares" if item["asset_type"] == "stock" else "contracts", item["price"], item["notional"], item["observed_at"], item["received_at"], item.get("price_multiplier"), item["source_mode"], item["identity_reliable"], json.dumps(item["raw"]), json.dumps(item["contract_metadata"]), json.dumps(item["feed_metadata"])]
+                    # Prevent a text cell from becoming a spreadsheet formula.
+                    writer.writerow(["'" + value if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value for value in values])
+                    if buffer.tell() >= 65536:
+                        yield buffer.getvalue()
+                        buffer.seek(0); buffer.truncate(0)
+                if buffer.tell():
+                    yield buffer.getvalue()
+        return generate()

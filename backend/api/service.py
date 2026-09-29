@@ -1,10 +1,11 @@
-"""In-memory API facade used until repository storage is added for these records."""
+"""Local API facade with durable watch settings and backend market monitoring."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 import re
+import time
 from uuid import uuid4
 
 from backend.domain.positions import ImportRow, ImportSource, Position, PositionSnapshot, VersionConflict, reconcile_import
@@ -33,9 +34,10 @@ class ImportDraft:
 
 
 class LocalApiService:
-    """A side-effect-free facade: no Webull, AI, or Telegram calls are made here."""
+    """Browser-facing market settings and deterministic position operations."""
 
-    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None, contract_lookup: WebullOptionContractLookup | None = None, journal: Journal | None = None) -> None:
+    def __init__(self, capability_runner: CapabilityProbeRunner | None = None, ingestion: IngestionLifecycle | None = None, contract_lookup: WebullOptionContractLookup | None = None, journal: Journal | None = None, monitor_store=None, monitor=None) -> None:
+        self._monitor_store, self._monitor = monitor_store, monitor
         self._snapshots: dict[str, PositionSnapshot] = {}
         self._drafts: dict[str, ImportDraft] = {}
         self._capability_runner = capability_runner or CapabilityProbeRunner()
@@ -47,6 +49,7 @@ class LocalApiService:
         # static inventory. Retain that inventory locally so opening several
         # expiries does not repeat that provider request.
         self._option_chain_cache: dict[str, tuple[OptionContractChoice, ...]] = {}
+        self._option_chain_cached_at: dict[str, float] = {}
 
     def capabilities(self) -> dict[str, object]:
         if self._capability_report is not None:
@@ -66,6 +69,8 @@ class LocalApiService:
         return self._capability_report
 
     def ingestion_status(self) -> dict[str, object]:
+        if self._monitor is not None:
+            return self._monitor.status()
         status = self._ingestion.status()
         view = status.view()
         now = utc_now()
@@ -93,6 +98,8 @@ class LocalApiService:
         }
 
     def biggest_trades(self, ticker: str | None = None, asset_type: str | None = None, limit: int = 20) -> dict[str, object]:
+        if self._monitor_store is not None:
+            return self._monitor_store.biggest(self.watch_settings(), self._monitor.resolved_options() if self._monitor else [], ticker.strip().upper() if ticker else None, asset_type, limit)
         status = self._ingestion.status()
         watched = status.stock_symbols
         selected = ticker.strip().upper() if ticker else None
@@ -118,8 +125,25 @@ class LocalApiService:
         symbol = ticker.strip().upper()
         if not re.fullmatch(r"[A-Z][A-Z.-]{0,11}", symbol):
             raise ValueError("ticker must use letters, dots, or hyphens")
-        self._ingestion.add_stock_symbol(symbol)
+        if self._monitor_store is not None:
+            current = self.watch_settings()
+            current["stock_symbols"] = list(dict.fromkeys([*current["stock_symbols"], symbol]))
+            self.save_watch_settings(current)
+        else:
+            self._ingestion.add_stock_symbol(symbol)
         return self.biggest_trades()
+
+    def watch_settings(self):
+        return self._monitor_store.settings()
+
+    def query_trades(self, query):
+        return self._monitor_store.biggest(self.watch_settings(), self._monitor.resolved_options() if self._monitor else [], query=query)
+
+    def export_trades(self, query):
+        return self._monitor_store.trades_csv(self.watch_settings(), self._monitor.resolved_options() if self._monitor else [], query)
+
+    def save_watch_settings(self, payload):
+        return self._monitor_store.save_settings(payload)
 
     def start_ingestion(self, stock_symbols: list[str], option_contracts: list[dict[str, object]]) -> dict[str, object]:
         contracts = [OptionContract(required_text(value, "instrument_id"), required_text(value, "underlying")) for value in option_contracts]
@@ -127,6 +151,8 @@ class LocalApiService:
         return self.ingestion_status()
 
     def stop_ingestion(self) -> dict[str, object]:
+        if self._monitor is not None:
+            return self.ingestion_status()
         self._ingestion.stop()
         return self.ingestion_status()
 
@@ -146,12 +172,13 @@ class LocalApiService:
 
     def _option_chain(self, underlying: str) -> tuple[str, tuple[OptionContractChoice, ...]]:
         symbol = underlying.strip().upper()
-        if symbol in self._option_chain_cache:
+        if symbol in self._option_chain_cache and time.monotonic() - self._option_chain_cached_at.get(symbol, 0) < 900:
             return symbol, self._option_chain_cache[symbol]
         if self._contract_lookup is None:
             self._contract_lookup = WebullOptionContractLookup(WebullClient(WebullCredentials.from_local_env()))
         choices = self._contract_lookup.list(symbol)
         self._option_chain_cache[symbol] = choices
+        self._option_chain_cached_at[symbol] = time.monotonic()
         return symbol, choices
 
     def current_snapshot(self, account_id: str) -> PositionSnapshot:

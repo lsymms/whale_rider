@@ -23,6 +23,8 @@ Design and implementation for a locally hosted stock and options flow alerting w
 
 Run `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` for a Vite development server at `http://127.0.0.1:5173` with UI hot updates and a reloading API at port 8787. Use `-ApiPort` and `-UiPort` to change the ports. Press `Ctrl+C` to stop both processes.
 
+For `-ApiPort 9000 -UiPort 5174`, open `http://127.0.0.1:5174` for the development UI; port 9000 is its API. The launcher runs from a host-local mirror at `%LOCALAPPDATA%\WhaleRider\development` and synchronizes workspace source edits every two seconds to avoid mapped-drive import and native-module stalls. Edit the workspace files, not the mirror. Watchlist and monitoring state currently reset when the API restarts.
+
 ### PowerShell command note
 
 On Windows hosts with a restrictive PowerShell execution policy, `npm` may be blocked because PowerShell selects `npm.ps1`. Invoke `npm.cmd` instead (for example, `npm.cmd run build` from `frontend/`), or use a process-scoped execution-policy bypass for the development script above. Run backend tests with the checked-in virtual environment: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
@@ -68,3 +70,7 @@ The helper reads `.env` without printing its values, sends only the supplied tex
 No production credentials, screenshots, account data, backend, or live API connection are committed. This is a local Git repository with a private GitHub remote.
 
 Validation results and limits: [design verification record](VERIFICATION.md).
+
+## Automatic backend monitoring
+
+Save stocks, individual option contracts, or entire option chains in Settings. The backend resumes the saved scope on startup and collects without an open browser. SQLite retains the largest 10,000 ticks per instrument with provider metadata. Startup history is bounded by Webull's verified recent-tick limits. See [Backend monitoring](docs/backend-monitoring.md) for storage, polling, history limits, and verification details.

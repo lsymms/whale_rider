@@ -131,7 +131,7 @@ class WebullClient:
             raise ValueError("Webull probe attempted a non-allowlisted endpoint.")
         return self._transport(self._signed_request(path))
 
-    def list_option_contracts(self, underlying: str) -> HttpResponse:
+    def list_option_contracts(self, underlying: str, pagination_key: str | None = None) -> HttpResponse:
         """List exact provider option identifiers for one selected underlying.
 
         This is a read-only instrument lookup, deliberately separate from the
@@ -140,9 +140,12 @@ class WebullClient:
         symbol = underlying.strip().upper()
         if not re.fullmatch(r"[A-Z.]{1,12}", symbol):
             raise ValueError("underlying must contain 1-12 uppercase letters or dots")
-        path = "/trading/instruments/options/contracts/list?" + urllib.parse.urlencode({
+        params = {
             "category": "US_OPTION", "underlying_symbols": symbol, "status": "LISTING",
-        })
+        }
+        if pagination_key:
+            params["pagination_key"] = pagination_key
+        path = "/trading/instruments/options/contracts/list?" + urllib.parse.urlencode(params)
         return self._transport(self._signed_request(path, version="v3"))
 
     def get_option_ticks(self, instrument_id: str) -> HttpResponse:
@@ -153,7 +156,13 @@ class WebullClient:
         """
         symbol = urllib.parse.quote(instrument_id, safe="")
         return self._transport(self._signed_request(
-            f"/market-data/options/ticks/list?symbols={symbol}&category=US_OPTION"
+            f"/market-data/options/ticks/list?symbol={symbol}&category=US_OPTION&count=1200", version="v3"
+        ))
+
+    def get_stock_ticks(self, symbol: str) -> HttpResponse:
+        symbol = urllib.parse.quote(symbol, safe="")
+        return self._transport(self._signed_request(
+            f"/market-data/stocks/ticks/list?symbol={symbol}&category=US_STOCK&count=1000", version="v3"
         ))
 
     def _signed_request(self, path: str, *, version: str = "v2") -> HttpRequest:

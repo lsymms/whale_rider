@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Whale Rider</title>
+  <rect width="64" height="64" rx="15" fill="#0b1829"/>
+  <path d="M9 32c0-9 8-15 19-15 12 0 18 7 18 17 5 0 8-4 9-9 4 7 1 16-8 19-4 7-12 10-21 8C15 50 9 43 9 32Z" fill="#55dbc2"/>
+  <path d="M13 39c8 8 19 9 29 2-3 8-11 11-19 8-5-2-8-5-10-10Z" fill="#239eaa"/>
+  <circle cx="19" cy="30" r="2.5" fill="#0b1829"/>
+  <path d="m28 41 4 10 8-9" fill="#13848d"/>
+  <circle cx="33" cy="9" r="3" fill="#f8d390"/>
+  <path d="m32 14-4 6 9 1 4 5M31 15l8 1" fill="none" stroke="#f8d390" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

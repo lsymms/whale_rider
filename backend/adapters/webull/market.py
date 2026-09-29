@@ -35,6 +35,8 @@ def normalize_webull_tick(payload: Mapping[str, Any], *, asset_type: str, receiv
         raise ValueError("Webull market payload is not an execution")
     event_id = payload.get("execution_id") or payload.get("event_id") or payload.get("id")
     provider_time = payload.get("event_time") or payload.get("timestamp") or payload.get("time")
+    if isinstance(provider_time, str) and provider_time.isdigit():
+        provider_time = int(provider_time)
     if isinstance(provider_time, (int, float)):
         provider_time = datetime.fromtimestamp(provider_time / (1000 if provider_time > 10_000_000_000 else 1), UTC).isoformat()
     canonical = {

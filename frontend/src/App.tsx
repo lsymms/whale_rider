@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BiggestTrades } from "./BiggestTrades";
 import {
   loadLocalApiStatus,
   localApi,
@@ -8,6 +9,7 @@ import {
   type ImportDraft,
   type IngestionStatus,
   type BiggestTradesResponse,
+  type BiggestTrade,
   type OptionContractChoice,
   type OptionContractInput,
   type PositionSnapshot,
@@ -82,48 +84,47 @@ function FlowRow({ event, inspect }: { event: FlowEvent; inspect: () => void }) 
   );
 }
 
-function BiggestTrades() {
-  const [result, setResult] = useState<BiggestTradesResponse | null>(null);
-  const [ticker, setTicker] = useState("");
-  const [tickerInput, setTickerInput] = useState("");
-  const [assetType, setAssetType] = useState<"" | "stock" | "option">("");
-  const [loading, setLoading] = useState(true);
-  const [addingTicker, setAddingTicker] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    void load();
-    const refresh = window.setInterval(() => { void load(); }, 3_000);
-    return () => window.clearInterval(refresh);
-  }, [ticker, assetType]);
-  async function load() {
-    setLoading(true); setError(null);
-    try { setResult(await localApi.biggestTrades(ticker || undefined, assetType || undefined)); }
-    catch (reason) { setError(errorText(reason)); }
-    finally { setLoading(false); }
-  }
-  async function addTicker() {
-    const symbol = tickerInput.trim().toUpperCase();
-    if (!/^[A-Z][A-Z.-]{0,11}$/.test(symbol)) {
-      setError("Enter a US ticker using letters, dots, or hyphens.");
-      return;
-    }
-    setAddingTicker(true); setError(null);
-    try {
-      const next = await localApi.addBiggestTradesTicker(symbol);
-      setResult(next); setTickerInput(""); setTicker(symbol);
-    } catch (reason) { setError(errorText(reason)); }
-    finally { setAddingTicker(false); }
-  }
-  return <article className="card biggest-trades">
-    <div className="card-header"><div><h2>Biggest watched trades</h2><p>Top 20 observed executions across stocks and selected option contracts.</p></div><button className="quiet" onClick={() => void load()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button></div>
-    <div className="trade-watchlist"><label htmlFor="biggest-trade-ticker">Add ticker</label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addTicker(); } }} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => void addTicker()} disabled={addingTicker}>{addingTicker ? "Adding…" : "Add to watchlist"}</button><span>Added tickers are included in this panel and live monitoring.</span></div>
-    <div className="trade-filter"><label htmlFor="watched-ticker">Watched ticker</label><select id="watched-ticker" value={ticker} onChange={(event) => setTicker(event.target.value)} disabled={!result && loading}><option value="">All watched tickers</option>{result?.watched_tickers.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}</select><label htmlFor="trade-asset">Asset</label><select id="trade-asset" value={assetType} onChange={(event) => setAssetType(event.target.value as "" | "stock" | "option")} disabled={!result && loading}><option value="">Stocks &amp; options</option><option value="stock">Stocks</option><option value="option">Options</option></select><span>{result?.trades.length ?? 0} / 20 shown</span></div>
-    {error ? <p className="empty-flow">{error}</p> : loading && !result ? <p className="empty-flow">Loading monitored executions…</p> : result?.trades.length ? <div className="table-scroll"><table className="trade-table"><thead><tr><th>Ticker</th><th>Instrument</th><th>Asset</th><th>Size × price</th><th>Notional</th><th>Observed</th></tr></thead><tbody>{result.trades.map((trade) => <tr key={trade.id}><td><strong>{trade.ticker}</strong></td><td>{trade.instrument}</td><td><Badge tone={trade.asset_type === "stock" ? "good" : "warn"}>{trade.asset_type}</Badge></td><td>{trade.quantity ?? "—"} × {trade.price ?? "—"}</td><td><strong>${trade.notional ?? "—"}</strong></td><td>{new Date(trade.observed_at).toLocaleTimeString()}</td></tr>)}</tbody></table></div> : <p className="empty-flow">No qualifying executions have been observed for the current watchlist yet.</p>}
+export function monitoredFlowEvent(trade: BiggestTrade): FlowEvent {
+  return {
+    id: trade.id, symbol: trade.ticker, instrument: trade.instrument,
+    asset: trade.asset_type === "stock" ? "Stock" : "Option",
+    quantity: `${trade.quantity ?? "—"} ${trade.asset_type === "stock" ? "shares" : "contracts"} × $${trade.price ?? "—"}`,
+    value: `$${trade.notional ?? "—"}`, observed: new Date(trade.observed_at).toLocaleString(),
+    delay: "", relevance: "Watched ticker", quality: "Execution observed; aggressor unknown",
+  };
+}
+
+export function OverviewMonitor({ live, ingestion, trades, error, inspect }: { live: boolean; ingestion: IngestionStatus | null; trades: BiggestTradesResponse | null; error: string | null; inspect: () => void }) {
+  const events = live ? (trades?.trades ?? []).map(monitoredFlowEvent) : mockDashboard.events;
+  const empty = !trades ? "Loading monitored executions…" : !trades.watched_tickers.length ? "Configure a watchlist in Settings to monitor executions." : ingestion?.state === "stopped" ? "The backend is waiting for configured market-data access." : "No qualifying executions have been observed for the current watchlist yet.";
+  return <article className="card flow-card">
+    <div className="card-header"><div><h2>Biggest watched trades</h2><p>Top observed executions in your monitored universe</p></div><Badge tone={live ? error ? "warn" : "good" : "warn"}>{live ? error ? "REFRESH FAILED" : "API READY" : "MOCK EVENTS"}</Badge></div>
+    {live && error && <p className="empty-flow" role="status">Could not refresh monitoring: {error}</p>}
+    <div className="flow-list">{events.length ? events.map((event) => <FlowRow key={event.id} event={event} inspect={inspect} />) : !error && <p className="empty-flow">{empty}</p>}</div>
+    <footer>Large activity is not a trade instruction.</footer>
   </article>;
 }
 
 function Overview({ setPage, live, connections }: { setPage: (page: Page) => void; live: boolean; connections: ConnectionStatus[] }) {
-  const events = live ? [] : mockDashboard.events;
+  const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
+  const [monitorError, setMonitorError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    async function refresh() {
+      try {
+        const status = await localApi.ingestionStatus();
+        if (!cancelled) { setIngestion(status); setMonitorError(null); }
+      } catch (reason) {
+        if (!cancelled) setMonitorError(errorText(reason));
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => void refresh(), 3_000);
+      }
+    }
+    void refresh();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [live]);
   return (
     <>
       <section className="page-heading">
@@ -135,16 +136,12 @@ function Overview({ setPage, live, connections }: { setPage: (page: Page) => voi
         <button className="primary" onClick={() => setPage("Alert rules")}>Review a rule</button>
       </section>
       <section className="metrics">
-        <article><span>Monitored universe</span><strong>{live ? "--" : "20"} <small>stocks</small> / {live ? "--" : "6"} <small>options</small></strong><p>{live ? "Awaiting market adapter coverage" : "Mock coverage"}</p></article>
+        <article><span>Monitored universe</span><strong>{live ? ingestion?.stockSymbolCount ?? "--" : "--"} <small>stocks</small> / {live ? ingestion?.optionContractCount ?? "--" : "--"} <small>options</small></strong><p>{live ? monitorError ? "Monitoring refresh failed" : ingestion ? `Monitoring ${ingestion.state}` : "Loading monitoring status…" : "Mock coverage"}</p></article>
         <article><span>Rule evaluation</span><strong>Dry run</strong><p>API simulation never sends Telegram</p></article>
         <article><span>Position data</span><strong>{live ? "Local" : "Demo"}</strong><p>Review before commit</p></article>
       </section>
       <section className="dashboard-grid">
-        <article className="card flow-card">
-          <div className="card-header"><div><h2>Flow that matters</h2><p>Observed executions in your monitored universe</p></div><Badge tone={live ? "good" : "warn"}>{live ? "API READY" : "MOCK EVENTS"}</Badge></div>
-          <div className="flow-list">{events.length ? events.map((event) => <FlowRow key={event.id} event={event} inspect={() => setPage("Suggestions")} />) : <p className="empty-flow">Market-event history is not exposed by the local API yet.</p>}</div>
-          <footer>Large activity is not a trade instruction.</footer>
-        </article>
+        <BiggestTrades />
         <aside className="right-rail">
           <article className="card exposure-card">
             <div className="card-header"><h2>Your exposure</h2><Badge>REVIEWED DATA ONLY</Badge></div>
@@ -154,7 +151,6 @@ function Overview({ setPage, live, connections }: { setPage: (page: Page) => voi
           <article className="card"><div className="card-header"><h2>Local status</h2></div>{connections.map((item) => <HealthRow key={item.name} item={item} />)}</article>
         </aside>
       </section>
-      <BiggestTrades />
     </>
   );
 }
@@ -333,7 +329,9 @@ function Settings() {
   const [probe, setProbe] = useState<CapabilityProbeReport | null>(null);
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
   const [ingestionBusy, setIngestionBusy] = useState(false);
-  const [symbols, setSymbols] = useState("NVDA");
+  const [symbols, setSymbols] = useState("");
+  const [allOptions, setAllOptions] = useState<string[]>([]);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [tickerLookup, setTickerLookup] = useState("");
   const [chainUnderlying, setChainUnderlying] = useState("NVDA");
   const [expirations, setExpirations] = useState<string[]>([]);
@@ -363,14 +361,36 @@ function Settings() {
     finally { setIngestionBusy(false); }
   }
 
-  async function setIngestionRunning(start: boolean) {
+  useEffect(() => {
+    let cancelled = false;
+    void localApi.watchSettings().then((value) => {
+      if (cancelled) return;
+      setSymbols(value.stock_symbols.join(", "));
+      setContracts(value.option_contracts);
+      setAllOptions(value.option_chains);
+      setSettingsLoaded(true);
+    }).catch((error) => { if (!cancelled) setMessage({ tone: "bad", text: errorText(error) }); });
+    const refresh = () => { void localApi.ingestionStatus().then((value) => { if (!cancelled) setIngestion(value); }).catch(() => {}); };
+    refresh();
+    const timer = window.setInterval(refresh, 3000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, []);
+
+  async function saveSettings() {
     setIngestionBusy(true);
     try {
-      const requested = symbols.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean);
-      setIngestion(start ? await localApi.startIngestion(requested, contracts) : await localApi.stopIngestion());
-      setMessage({ tone: "good", text: start ? "Live monitoring was requested for the displayed stock and option scope." : "Ingestion stop was requested." });
+      await localApi.saveWatchSettings({ stock_symbols: watchlist, option_contracts: contracts, option_chains: allOptions });
+      setMessage({ tone: "good", text: "Watch settings saved. The backend applies changes automatically and keeps collecting while the browser is closed." });
+      setIngestion(await localApi.ingestionStatus());
     } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); }
     finally { setIngestionBusy(false); }
+  }
+
+  function watchAllOptions() {
+    const ticker = chainUnderlying.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.-]{0,11}$/.test(ticker)) { setMessage({ tone: "warn", text: "Enter a valid underlying ticker." }); return; }
+    setAllOptions((items) => [...new Set([...items, ticker])]);
+    setMessage({ tone: "warn", text: "Option chain added to your draft. Save watch settings to apply." });
   }
 
   const watchlist = [...new Set(symbols.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean))];
@@ -386,7 +406,7 @@ function Settings() {
     }
     setSymbols((current) => [...new Set([...current.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), ticker])].join(", "));
     setTickerLookup("");
-    setMessage({ tone: "good", text: `${ticker} added to the stock watchlist.` });
+    setMessage({ tone: "good", text: `${ticker} added to the draft watchlist. Save settings to apply.` });
   }
 
   function removeTicker(ticker: string) {
@@ -427,7 +447,7 @@ function Settings() {
     const underlying = choice.underlying;
     if (contracts.some((item) => item.instrument_id === instrumentId)) { setMessage({ tone: "warn", text: "That option contract is already selected." }); return; }
     setContracts((items) => [...items, { instrument_id: instrumentId, underlying }]);
-    setMessage({ tone: "good", text: `${instrumentId} added to the selected monitoring scope.` });
+    setMessage({ tone: "good", text: `${instrumentId} added to the draft. Save settings to apply.` });
   }
 
   return (
@@ -439,18 +459,26 @@ function Settings() {
         {capabilityRows(probe).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div><Badge tone={row.state === "verified" ? "good" : row.state === "unavailable" ? "bad" : "warn"}>{row.state}</Badge></div>)}
       </article>
       <article className="card padded-card">
-        <div className="card-header"><div><h2>Live market monitoring</h2><p>Choose a small stock scope and option contracts selected from your Webull chain. Data remains read-only.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || ingestion?.state === "running"}>Add ticker</button></div>
-        <p className="muted-copy">Enter an exact US ticker to add it. Provider validation occurs when monitoring starts; unknown symbols surface in connection health.</p>
-        <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || ingestion?.state === "running"}>×</button></span>)}</div>
+        <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
+        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
+        <p className="muted-copy">Enter an exact US ticker to add it. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
+        <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
         <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? watchlist.length}. Option contracts remain tied to their selected underlying ticker.</p>
         <div className="option-picker">
           <div><label className="field-label" htmlFor="chain-underlying">Option chain</label><p className="muted-copy">Load listed expiration dates, then expand one date to retrieve its exact Webull contract IDs. Expanded dates stay cached while collapsed.</p></div>
-          <div className="contract-fields"><input id="chain-underlying" className="text-input underlying-input" aria-label="Option-chain underlying" placeholder="Underlying" value={chainUnderlying} onChange={(event) => setChainUnderlying(event.target.value)} disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} /><button className="quiet" type="button" disabled={chainBusy || ingestionBusy || ingestion?.state === "running"} onClick={() => void loadChain()}>{chainBusy ? "Loading…" : "Load chain"}</button></div>
-          {expirations.length > 0 && <OptionChain expirations={expirations} contractsByExpiry={contractsByExpiry} expanded={expandedExpirations} loadingExpiry={loadingExpiry} disabled={ingestionBusy || ingestion?.state === "running"} select={addContract} toggle={(expiry) => void toggleExpiration(expiry)} />}
-          {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || ingestion?.state === "running"} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
+          <div className="contract-fields"><input id="chain-underlying" className="text-input underlying-input" aria-label="Option-chain underlying" placeholder="Underlying" value={chainUnderlying} onChange={(event) => setChainUnderlying(event.target.value)} disabled={chainBusy || ingestionBusy || !settingsLoaded} /><button className="quiet" type="button" disabled={chainBusy || ingestionBusy || !settingsLoaded} onClick={() => void loadChain()}>{chainBusy ? "Loading…" : "Load chain"}</button></div>
+          <div className="action-row"><button className="quiet" type="button" disabled={ingestionBusy || !settingsLoaded} onClick={watchAllOptions}>Watch all options for this ticker</button></div>
+          <p className="muted-copy">All listed strikes and expirations are discovered and refreshed by the backend. Large chains take longer to poll; coverage and delay are shown below.</p>
+          <div className="watchlist-chips" aria-label="Watched option chains">{allOptions.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker} - all options<button type="button" aria-label={`Remove all options for ${ticker}`} disabled={ingestionBusy} onClick={() => setAllOptions((items) => items.filter((item) => item !== ticker))}>&times;</button></span>)}</div>
+          {expirations.length > 0 && <OptionChain expirations={expirations} contractsByExpiry={contractsByExpiry} expanded={expandedExpirations} loadingExpiry={loadingExpiry} disabled={ingestionBusy || !settingsLoaded} select={addContract} toggle={(expiry) => void toggleExpiration(expiry)} />}
+          {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || !settingsLoaded} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
         </div>
-        <div className="action-row"><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button>{ingestion?.state === "running" ? <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(false)}>Stop ingestion</button> : <button className="primary" disabled={ingestionBusy} onClick={() => void setIngestionRunning(true)}>Start ingestion</button>}</div>
+        <div className="action-row"><button className="primary" disabled={ingestionBusy || !settingsLoaded} onClick={() => void saveSettings()}>{ingestionBusy ? "Saving..." : "Save watch settings"}</button><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button></div>
+        <p className="muted-copy">Keeps the largest 10,000 ticks per watched stock or option contract, including provider metadata. Option totals use Webull's contract multiplier; trades awaiting metadata are stored and ranked when it arrives.</p>
+        {ingestion?.configurationError && <p role="status">{ingestion.configurationError}</p>}
+        {ingestion?.historyDescription && <p className="muted-copy">{ingestion.historyDescription} Startup history pending: {ingestion.historyPending ?? 0} instruments.</p>}
+        {!!ingestion?.historyPendingChains?.length && <p role="status">Discovering option contracts for {ingestion.historyPendingChains.join(", ")}...</p>}
+        {Object.entries(ingestion?.chainErrors ?? {}).map(([ticker, error]) => <p role="status" key={ticker}>{ticker}: {error}</p>)}
         {ingestionRows(ingestion).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div></div>)}
         <div className="feed-status"><h3>Connection health, coverage &amp; delay</h3>{feedRows(ingestion).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div><Badge tone={row.detail.startsWith("healthy") ? "good" : row.detail.startsWith("degraded") || row.detail.includes("Awaiting") ? "warn" : "neutral"}>{row.detail.split(" ")[0]}</Badge></div>)}</div>
       </article>
@@ -471,15 +499,15 @@ export function App() {
   useEffect(() => { void loadLocalApiStatus().then(setApi); }, []);
 
   const live = api?.mode === "live";
-  const connections = live ? api.connections : api?.mode === "fallback" ? mockDashboard.connections : [{ name: "Local service", detail: "Connecting to loopback API", state: "degraded" as const }];
-  const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "MOCK FALLBACK" : "CONNECTING";
+  const connections = live ? api.connections : api?.mode === "fallback" ? [{ name: "Local service", detail: api.reason, state: "unavailable" as const }] : [{ name: "Local service", detail: "Connecting to loopback API", state: "degraded" as const }];
+  const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
   const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={setNotice} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={setNotice} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={setNotice} /> : page === "History" ? <History items={history} /> : <Settings />;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("Overview"); }}><span className="brand-mark">W</span><span>Whale Rider<small>FLOW &amp; EXPOSURE</small></span></a>
+        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("Overview"); }}><img className="brand-logo" src="/whale-rider.svg" alt="" /><span>Whale Rider<small>FLOW &amp; EXPOSURE</small></span></a>
         <p className="nav-label">WORKSPACE</p>
         <nav aria-label="Primary navigation">{pages.map((item) => <button key={item} className={page === item ? "nav-item active" : "nav-item"} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>{item}</button>)}</nav>
         <div className="sidebar-footer"><span className="status-dot" /> {mode}<p>{live ? "Same-origin local API" : api?.mode === "fallback" ? api.reason : "Checking local service"}</p></div>

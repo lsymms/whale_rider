@@ -4,7 +4,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from backend.storage.trade_query import TradeQuery
 
 from backend.domain.alerts.engine import AlertEngine, AlertRule, MarketEvent, RuleTemplate
 from backend.domain.positions import VersionConflict
@@ -98,6 +100,24 @@ async def ingestion_status(request: Request) -> dict[str, object]:
     return service(request).ingestion_status()
 
 
+@router.get("/settings/watchlist")
+def watch_settings(request: Request):
+    return service(request).watch_settings()
+
+
+@router.put("/settings/watchlist")
+def save_watch_settings(payload: dict[str, object], request: Request):
+    try:
+        return service(request).save_watch_settings(payload)
+    except ValueError as error:
+        raise failure(error) from error
+
+
+@router.get("/market/coverage")
+def market_coverage(request: Request):
+    return service(request)._monitor_store.coverage()
+
+
 @router.post("/ingestion/start")
 async def start_ingestion(payload: dict[str, object], request: Request) -> dict[str, object]:
     try:
@@ -115,12 +135,39 @@ async def stop_ingestion(request: Request) -> dict[str, object]:
     return service(request).stop_ingestion()
 
 
-@router.get("/market/biggest-trades")
-async def biggest_trades(request: Request, ticker: str | None = None, asset_type: str | None = None, limit: int = 20) -> dict[str, object]:
+def trade_query(
+    ticker: str | None = None, asset_type: str | None = None, instrument: str | None = None,
+    min_size: str | None = None, max_size: str | None = None,
+    min_notional: str | None = None, max_notional: str | None = None,
+    observed_from: str | None = None, observed_to: str | None = None,
+    sort_by: str = "notional", sort_order: str = "desc",
+    page: int = 1, page_size: int = 20, limit: int | None = None,
+) -> TradeQuery:
     try:
-        return service(request).biggest_trades(ticker, asset_type, limit)
+        return TradeQuery(ticker, asset_type, instrument, min_size, max_size, min_notional, max_notional,
+                          observed_from, observed_to, sort_by, sort_order, page, limit if limit is not None else page_size)
     except ValueError as error:
         raise failure(error) from error
+
+
+@router.get("/market/biggest-trades")
+def biggest_trades(request: Request, query: TradeQuery = Depends(trade_query)) -> dict[str, object]:
+    try:
+        return service(request).query_trades(query)
+    except ValueError as error:
+        raise failure(error) from error
+
+
+@router.get("/market/trades.csv")
+def download_trades(request: Request, query: TradeQuery = Depends(trade_query)):
+    try:
+        content = service(request).export_trades(query)
+    except ValueError as error:
+        raise failure(error) from error
+    return StreamingResponse(content, media_type="text/csv", headers={
+        "Content-Disposition": 'attachment; filename="watched-trades.csv"',
+        "Cache-Control": "no-store",
+    })
 
 
 @router.post("/market/biggest-trades/watchlist")
@@ -132,7 +179,7 @@ async def add_biggest_trades_watch_ticker(payload: dict[str, object], request: R
 
 
 @router.get("/option-contracts")
-async def option_contracts(underlying: str, request: Request, expiry: str | None = None) -> dict[str, object]:
+def option_contracts(underlying: str, request: Request, expiry: str | None = None) -> dict[str, object]:
     """Explicit, read-only option-chain selection; no order endpoint is reachable."""
     try:
         return service(request).option_contracts(underlying, expiry)
@@ -141,7 +188,7 @@ async def option_contracts(underlying: str, request: Request, expiry: str | None
 
 
 @router.get("/option-expirations")
-async def option_expirations(underlying: str, request: Request) -> dict[str, object]:
+def option_expirations(underlying: str, request: Request) -> dict[str, object]:
     """List available expiration dates without sending the contract rows to the browser."""
     try:
         return service(request).option_expirations(underlying)

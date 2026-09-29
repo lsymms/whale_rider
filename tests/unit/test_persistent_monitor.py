@@ -1,0 +1,267 @@
+from contextlib import closing
+from datetime import UTC, datetime
+from threading import Event
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from backend.config import Settings
+from backend.storage import Database
+from backend.storage.monitor import MonitorStore
+from backend.workers.monitor import BackendMonitor, tick_items
+from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
+
+
+def store_at(tmp_path, retention=10_000):
+    db = Database(tmp_path / "whale-rider.sqlite3")
+    db.migrate()
+    return MonitorStore(db, retention)
+
+
+def tick(identifier, volume="1", **extra):
+    return {"id": identifier, "time": "1790705205543", "price": "10", "volume": volume, "side": "B", "exchange": "X", **extra}
+
+
+def until(predicate, timeout=4):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.01)
+    assert predicate()
+
+
+def test_retains_largest_10000_per_instrument_with_metadata_and_restart(tmp_path):
+    store = store_at(tmp_path)
+    settings = store.save_settings({"stock_symbols": ["aapl", "AAPL"], "option_chains": ["AAPL"]})
+    assert store.ingest("stock", "AAPL", "AAPL", [tick(str(i), str(i + 1)) for i in range(10_005)]) == 10_005
+    store.ingest("stock", "MSFT", "MSFT", [tick("other", "2")])
+    store.ingest("option", "AAPL261218C00300000", "AAPL", [tick("option", "300")], metadata={"multiplier": "100", "strike_price": "300"}, feed_metadata={"delay_minutes": 0})
+    restarted = MonitorStore(store.database)
+    assert restarted.settings() == settings
+    with closing(store.database.connect()) as db:
+        assert db.execute("SELECT COUNT(*) FROM watched_ticks WHERE instrument='AAPL'").fetchone()[0] == 10_000
+        assert db.execute("SELECT MIN(notional) FROM watched_ticks WHERE instrument='AAPL'").fetchone()[0] == 60
+        assert db.execute("SELECT COUNT(*) FROM watched_ticks WHERE instrument='MSFT'").fetchone()[0] == 1
+    rows = restarted.biggest(settings, [])['trades']
+    assert rows[0]['notional'] == '300000'
+    assert rows[0]['raw']['exchange'] == 'X'
+    assert rows[0]['contract_metadata']['multiplier'] == '100'
+    assert rows[0]['feed_metadata']['delay_minutes'] == 0
+    assert rows[0]['observed_at'].startswith('2026-09-29')
+
+
+def test_overlap_dedup_preserves_identical_print_multiplicity_and_scopes_ids(tmp_path):
+    store = store_at(tmp_path)
+    unidentified = tick('unused'); unidentified.pop('id')
+    assert store.ingest('stock', 'AAPL', 'AAPL', [unidentified, unidentified]) == 2
+    assert store.ingest('stock', 'AAPL', 'AAPL', [unidentified, unidentified]) == 0
+    assert store.ingest('stock', 'AAPL', 'AAPL', [tick('one')]) == 1
+    assert store.ingest('stock', 'MSFT', 'MSFT', [tick('one')]) == 1
+
+
+def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):
+    store = store_at(tmp_path)
+    raw = {'price': '1', 'mystery_time': 'x', 'volume': '2', 'condition': ['a','b']}
+    store.ingest('stock', 'AAPL', 'AAPL', [raw])
+    with closing(store.database.connect()) as db:
+        import json
+        record = json.loads(db.execute('SELECT record_json FROM watched_ticks').fetchone()[0])
+    assert record['raw'] == raw
+    assert record['normalization_error']
+
+
+def test_late_contract_metadata_adds_notional_without_duplicate(tmp_path):
+    store = store_at(tmp_path)
+    settings = store.save_settings({'option_contracts': [{'instrument_id': 'AAPL261218C00300000', 'underlying': 'AAPL'}]})
+    store.ingest('option', 'AAPL261218C00300000', 'AAPL', [tick('one')], source='startup_history')
+    import json
+    with closing(store.database.connect()) as db:
+        first = json.loads(db.execute('SELECT record_json FROM watched_ticks').fetchone()[0])
+    assert first['notional'] is None
+    assert store.biggest(settings, [])['trades'] == []
+    store.enrich_contracts([{'instrument_id': 'AAPL261218C00300000', 'underlying': 'AAPL', 'metadata': {'multiplier':'10'}}])
+    rows = store.biggest(settings, [])['trades']
+    assert len(rows) == 1 and rows[0]['notional'] == '100'
+    assert rows[0]['received_at'] == first['received_at']
+    assert rows[0]['source_mode'] == 'startup_history'
+
+
+class Client:
+    def __init__(self):
+        self.calls = []
+        self.stock_seen = Event()
+
+    def list_option_contracts(self, symbol, pagination_key=None):
+        self.calls.append(('chain', symbol, pagination_key))
+        item = {'symbol': f'{symbol}261218C00{300000 if pagination_key else 200000}', 'underlying_symbol': symbol, 'multiplier': '100'}
+        return HttpResponse(200, {'data': [item], **({} if pagination_key else {'pagination_key': 'next'})})
+
+    def get_stock_ticks(self, symbol):
+        self.calls.append(('stock', symbol))
+        self.stock_seen.set()
+        return HttpResponse(200, {'symbol': symbol, 'result': [tick(symbol)]})
+
+    def get_option_ticks(self, symbol):
+        self.calls.append(('option', symbol))
+        return HttpResponse(200, {'symbol': symbol, 'result': [tick(symbol)]})
+
+
+def test_backend_discovers_every_page_polls_options_only_and_applies_changes(tmp_path):
+    store = store_at(tmp_path)
+    settings = store.save_settings({'option_chains': ['AAPL']})
+    client = Client()
+    monitor = BackendMonitor(store, client, interval=.01)
+    monitor.start()
+    try:
+        until(lambda: len([c for c in client.calls if c[0] == 'option']) >= 2)
+        assert ('chain', 'AAPL', 'next') in client.calls
+        assert len(monitor.resolved_options()) == 2
+        until(lambda: len(store.biggest(settings, monitor.resolved_options())['trades']) == 2)
+        store.save_settings({'stock_symbols': ['MSFT']})
+        assert client.stock_seen.wait(2)
+        assert monitor.resolved_options() == []
+        assert monitor.status()['stock_symbols'] == ['MSFT']
+        until(lambda: len(store.biggest(store.settings(), [])['trades']) == 1)
+        assert store.biggest(store.settings(), [])['trades'][0]['ticker'] == 'MSFT'
+    finally:
+        threads = list(monitor._threads)
+        monitor.stop()
+    assert all(not thread.is_alive() for thread in threads)
+
+
+def test_app_starts_from_saved_settings_without_browser_start_and_reloads(tmp_path):
+    store = store_at(tmp_path)
+    store.save_settings({'stock_symbols': ['AAPL']})
+    settings = Settings('test', '127.0.0.1', 8787, tmp_path)
+    first = Client()
+    with TestClient(create_app(settings, monitor_client=first)) as api:
+        assert first.stock_seen.wait(2)
+        until(lambda: bool(api.get('/api/v1/market/biggest-trades').json()['trades']))
+        saved = api.put('/api/v1/settings/watchlist', json={'stock_symbols': ['MSFT'], 'option_chains': ['AAPL']})
+        assert saved.status_code == 200
+        assert api.put('/api/v1/settings/watchlist', json={'stock_symbols': [4]}).status_code == 422
+        assert api.get('/api/v1/settings/watchlist').json() == saved.json()
+    second = Client()
+    with TestClient(create_app(settings, monitor_client=second)) as api:
+        assert second.stock_seen.wait(2)
+        assert ('stock', 'MSFT') in second.calls
+        assert api.get('/api/v1/settings/watchlist').json() == saved.json()
+
+
+def test_history_requests_use_verified_maximums_and_v3():
+    calls = []
+    client = WebullClient(WebullCredentials('production', 'key', 'secret', 'token'), transport=lambda request: calls.append(request) or HttpResponse(200, {}))
+    client.get_stock_ticks('AAPL')
+    client.get_option_ticks('AAPL261218C00300000')
+    assert 'count=1000' in calls[0].path and 'symbol=AAPL' in calls[0].path
+    assert 'count=1200' in calls[1].path and 'symbol=AAPL261218C00300000' in calls[1].path
+    assert all(c.headers['x-version'] == 'v3' for c in calls)
+    assert tick_items({'result': [tick('x')]}) == [tick('x')]
+
+
+@pytest.mark.parametrize('asset,instrument', [('stock', 'AAPL'), ('option', 'AAPL261218C00300000')])
+@pytest.mark.parametrize('provider_ids', [True, False])
+@pytest.mark.parametrize('unseen_time', ['1790705205000', '1790705205543'])
+def test_restart_skips_processed_and_pruned_ticks_but_accepts_unseen_ticks(tmp_path, asset, instrument, provider_ids, unseen_time):
+    store = store_at(tmp_path, retention=2)
+    original = [tick('one', '1'), tick('two', '2'), tick('three', '3')]
+    if not provider_ids:
+        for row in original:
+            row.pop('id')
+    assert store.ingest(asset, instrument, 'AAPL', original, metadata={'multiplier': '100'}) == 3
+    with closing(store.database.connect()) as db:
+        before = [tuple(row) for row in db.execute('SELECT id,record_json FROM watched_ticks ORDER BY id')]
+    restarted = MonitorStore(store.database, retention=2)
+    assert restarted.has_ingestion_history(asset, instrument)
+    assert restarted.ingest(asset, instrument, 'AAPL', original, metadata={'multiplier': '100'}) == 0
+    with closing(store.database.connect()) as db:
+        assert [tuple(row) for row in db.execute('SELECT id,record_json FROM watched_ticks ORDER BY id')] == before
+        assert db.execute('SELECT COUNT(*) FROM tick_ingestion_receipts').fetchone()[0] == 3
+    # A previously unseen print at the same timestamp must not be discarded by
+    # a timestamp watermark. The same applies to late, older provider reports.
+    unseen = tick('four', '4', time=unseen_time)
+    if not provider_ids:
+        unseen.pop('id')
+    assert restarted.ingest(asset, instrument, 'AAPL', [*original, unseen], metadata={'multiplier': '100'}) == 1
+    assert restarted.ingest(asset, instrument, 'AAPL', [*original, unseen], metadata={'multiplier': '100'}) == 0
+
+
+def test_metadata_enrichment_is_not_counted_as_new_ingestion(tmp_path):
+    store = store_at(tmp_path)
+    assert store.ingest('option', 'AAPL-C', 'AAPL', [tick('one')]) == 1
+    assert MonitorStore(store.database).ingest('option', 'AAPL-C', 'AAPL', [tick('one')], metadata={'multiplier': '100'}) == 0
+    with closing(store.database.connect()) as db:
+        assert db.execute('SELECT notional FROM watched_ticks').fetchone()[0] == 1000
+
+
+def test_enrichment_preserves_pruned_batch_occurrence_identities(tmp_path):
+    store = store_at(tmp_path, retention=2)
+    raw = tick('unused'); raw.pop('id')
+    assert store.ingest('option', 'AAPL-C', 'AAPL', [raw, raw, raw]) == 3
+    with closing(store.database.connect()) as db:
+        before = [tuple(row) for row in db.execute('SELECT id,identity FROM watched_ticks ORDER BY id')]
+    restarted = MonitorStore(store.database, retention=2)
+    restarted.enrich_contracts([{'instrument_id':'AAPL-C', 'underlying':'AAPL', 'metadata':{'multiplier':'100'}}])
+    assert restarted.ingest('option', 'AAPL-C', 'AAPL', [raw, raw, raw], metadata={'multiplier':'100'}) == 0
+    with closing(store.database.connect()) as db:
+        assert [tuple(row) for row in db.execute('SELECT id,identity FROM watched_ticks ORDER BY id')] == before
+        assert [row[0] for row in db.execute('SELECT notional FROM watched_ticks')] == [1000, 1000]
+        assert db.execute('SELECT COUNT(*) FROM tick_ingestion_receipts').fetchone()[0] == 3
+
+
+def test_receipts_and_startup_state_roll_back_if_payload_write_fails(tmp_path):
+    import sqlite3
+    store = store_at(tmp_path)
+    with closing(store.database.connect()) as db, db:
+        db.execute("CREATE TRIGGER fail_ingest BEFORE INSERT ON watched_ticks BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.ingest('stock', 'AAPL', 'AAPL', [tick('one')])
+    assert not MonitorStore(store.database).has_ingestion_history('stock', 'AAPL')
+    with closing(store.database.connect()) as db, db:
+        assert db.execute('SELECT COUNT(*) FROM tick_ingestion_receipts').fetchone()[0] == 0
+        db.execute('DROP TRIGGER fail_ingest')
+    assert store.ingest('stock', 'AAPL', 'AAPL', [tick('one')]) == 1
+
+
+def test_restart_catchup_does_not_repeat_initial_history(tmp_path):
+    store = store_at(tmp_path)
+    store.save_settings({'stock_symbols': ['AAPL']})
+    first = BackendMonitor(store, Client(), interval=.01)
+    first.start()
+    try:
+        until(lambda: bool(store.coverage()))
+        assert store.coverage()[0]['ingestion_mode'] == 'startup_history'
+        assert store.coverage()[0]['appended_ticks'] == 1
+    finally:
+        first.stop()
+    second = BackendMonitor(MonitorStore(store.database), Client(), interval=.01)
+    second.start()
+    try:
+        until(lambda: store.coverage()[0].get('ingestion_mode') == 'restart_catchup')
+        assert store.coverage()[0]['appended_ticks'] == 0
+    finally:
+        second.stop()
+
+
+def test_upgrade_seeds_receipts_and_empty_successful_history(tmp_path):
+    import json
+    from pathlib import Path
+    old_migrations = tmp_path / 'old-migrations'
+    old_migrations.mkdir()
+    migrations = Path(__file__).resolve().parents[2] / 'migrations'
+    for name in ('001_foundation.sql', '002_alert_rules_and_outbox.sql', '003_market_monitor.sql'):
+        (old_migrations / name).write_text((migrations / name).read_text())
+    database = Database(tmp_path / 'upgrade.sqlite3', old_migrations)
+    database.migrate()
+    with closing(database.connect()) as db, db:
+        db.execute("INSERT INTO watched_ticks(asset_type,instrument,underlying,identity,record_json) VALUES('stock','AAPL','AAPL','id:one','{}')")
+        db.execute('INSERT INTO monitor_coverage VALUES(?,?,?)', ('option', 'AAPL-C', json.dumps({'state':'available_window'})))
+    database = Database(database.database_path)
+    database.migrate()
+    store = MonitorStore(database)
+    assert store.has_ingestion_history('stock', 'AAPL')
+    assert store.has_ingestion_history('option', 'AAPL-C')
+    assert store.ingest('stock', 'AAPL', 'AAPL', [tick('one')]) == 0

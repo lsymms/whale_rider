@@ -112,6 +112,11 @@ export interface FeedActivity {
   effectiveCycleSeconds?: number | null;
 }
 export interface IngestionStatus {
+  historyDescription?: string;
+  historyPending?: number;
+  historyPendingChains?: string[];
+  configurationError?: string | null;
+  chainErrors?: Record<string, string>;
   state: "running" | "stopped" | "unknown";
   stockSymbolCount: number;
   optionContractCount: number;
@@ -121,14 +126,34 @@ export interface IngestionStatus {
   options: FeedActivity;
 }
 export interface BiggestTrade {
+  raw?: Record<string, unknown>;
+  feed_metadata?: Record<string, unknown>;
+  contract_metadata?: Record<string, unknown>;
   id: string; ticker: string; instrument: string; asset_type: "stock" | "option";
   quantity: string | null; price: string | null; notional: string | null; observed_at: string; source_mode: string;
 }
-export interface BiggestTradesResponse { watched_tickers: string[]; ticker: string | null; asset_type: "stock" | "option" | null; trades: BiggestTrade[] }
+export interface BiggestTradesResponse { watched_tickers: string[]; ticker: string | null; asset_type: "stock" | "option" | null; trades: BiggestTrade[]; page?: number; page_size?: number; total?: number; total_pages?: number }
+export interface TradeFilters {
+  ticker?: string; asset_type?: "" | "stock" | "option"; instrument?: string;
+  min_size?: string; max_size?: string; min_notional?: string; max_notional?: string;
+  observed_from?: string; observed_to?: string;
+  sort_by?: "notional" | "size" | "observed_at" | "price"; sort_order?: "asc" | "desc";
+  page?: number; page_size?: number;
+}
+
+export function tradeQueryString(filters: TradeFilters, includePage = true): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined || value === "" || (!includePage && (key === "page" || key === "page_size"))) continue;
+    query.set(key, String(value));
+  }
+  return query.size ? `?${query.toString()}` : "";
+}
 export interface OptionContractInput { instrument_id: string; underlying: string }
+export interface WatchSettings { stock_symbols: string[]; option_contracts: OptionContractInput[]; option_chains: string[] }
 export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
 
-async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
+async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const payload: unknown = await response.json();
   if (!response.ok) {
@@ -139,6 +164,10 @@ async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH", bo
 }
 
 export const localApi = {
+  queryTrades: (filters: TradeFilters, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<BiggestTradesResponse>(`/market/biggest-trades${tradeQueryString(filters)}`, "GET", undefined, fetcher, base),
+  tradesCsvUrl: (filters: TradeFilters, base = localApiBase()) => `${base}/market/trades.csv${tradeQueryString(filters, false)}`,
+  watchSettings: () => requestJson<WatchSettings>("/settings/watchlist", "GET"),
+  saveWatchSettings: (body: WatchSettings) => requestJson<WatchSettings>("/settings/watchlist", "PUT", body),
   simulateRule: (body: object) => requestJson<RuleDryRun>("/rules/simulate", "POST", body),
   createImport: (body: object) => requestJson<ImportDraft>("/imports", "POST", body),
   updateImport: (id: string, body: object) => requestJson<ImportDraft>(`/imports/${encodeURIComponent(id)}/rows`, "PATCH", body),
@@ -224,8 +253,16 @@ function safeFeedActivity(value: unknown): FeedActivity {
 function safeIngestionStatus(value: unknown): IngestionStatus {
   if (!value || typeof value !== "object") throw new Error("Ingestion returned an invalid status.");
   const raw = value as Record<string, unknown>;
-  const count = (item: unknown) => Array.isArray(item) && item.length <= 10_000 ? item.length : 0;
+  const count = (item: unknown) => Array.isArray(item) ? item.length : 0;
+  const history = raw.startup_history as { description?: string; pending_instruments?: number; pending_chains?: string[] } | undefined;
   return {
+    ...(raw.managed_by === "backend" ? {
+      historyDescription: history?.description,
+      historyPending: history?.pending_instruments,
+      historyPendingChains: history?.pending_chains,
+      configurationError: typeof raw.configuration_error === "string" ? raw.configuration_error : null,
+      chainErrors: raw.chain_errors as Record<string, string> | undefined,
+    } : {}),
     state: raw.state === "running" || raw.state === "stopped" ? raw.state : "unknown",
     stockSymbolCount: count(raw.stock_symbols), optionContractCount: count(raw.option_contracts),
     startedAt: safeTimestamp(raw.started_at), stoppedAt: safeTimestamp(raw.stopped_at),

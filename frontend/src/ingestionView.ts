@@ -18,7 +18,7 @@ function feedDetail(feed: FeedActivity): string {
 }
 
 export function feedRows(status: IngestionStatus | null): IngestionRow[] {
-  if (!status) return [{ label: "Stock stream", detail: "Status has not been loaded" }, { label: "Option polling", detail: "Status has not been loaded" }];
+  if (!status) return [{ label: "Stock polling", detail: "Status has not been loaded" }, { label: "Option polling", detail: "Status has not been loaded" }];
   const detail = (name: string, feed: FeedActivity) => ({ label: name, detail: `${feed.state} — ${feed.invalidSymbol ? `INVALID_SYMBOL: ${feed.invalidSymbol} / ` : ""}${feedDetail(feed)}${feed.reconnects ? ` / ${feed.reconnects} reconnect${feed.reconnects === 1 ? "" : "s"}` : ""}${feed.duplicates ? ` / ${feed.duplicates} duplicates ignored` : ""}` });
   const visible = (name: string, feed: FeedActivity) => {
     const row = detail(name, feed);
@@ -26,5 +26,5 @@ export function feedRows(status: IngestionStatus | null): IngestionRow[] {
     const delay = feed.effectiveCycleSeconds !== null && feed.effectiveCycleSeconds !== undefined ? ` / poll ${feed.effectiveCycleSeconds}s` : "";
     return { ...row, detail: `${row.detail}${coverage}${delay}` };
   };
-  return [visible("Stock stream", status.stock), visible("Option polling", status.options)];
+  return [visible("Stock polling", status.stock), visible("Option polling", status.options)];
 }
