@@ -1,10 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Whale Rider</title>
+  <title>Whale Rider — hanging on</title>
   <rect width="64" height="64" rx="15" fill="#0b1829"/>
-  <path d="M9 32c0-9 8-15 19-15 12 0 18 7 18 17 5 0 8-4 9-9 4 7 1 16-8 19-4 7-12 10-21 8C15 50 9 43 9 32Z" fill="#55dbc2"/>
-  <path d="M13 39c8 8 19 9 29 2-3 8-11 11-19 8-5-2-8-5-10-10Z" fill="#239eaa"/>
-  <circle cx="19" cy="30" r="2.5" fill="#0b1829"/>
-  <path d="m28 41 4 10 8-9" fill="#13848d"/>
-  <circle cx="33" cy="9" r="3" fill="#f8d390"/>
-  <path d="m32 14-4 6 9 1 4 5M31 15l8 1" fill="none" stroke="#f8d390" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- An asymmetric, raised forked tail gives the bucking whale its silhouette. -->
+  <path d="M37 39c7 0 12-5 12-12-7-1-11-6-10-13 7 0 12 4 14 9 1-7 4-11 9-13 2 10-1 17-8 20-1 13-7 21-18 23Z" fill="#55dbc2"/>
+  <path d="M51 29c1 10-3 18-11 22l-3-8c8-2 12-7 14-14Z" fill="#239eaa"/>
+  <path d="M6 38c0-10 8-17 19-17 12 0 20 9 20 19 0 10-9 17-21 16C13 55 6 48 6 38Z" fill="#55dbc2"/>
+  <path d="M9 44c9 6 21 7 32-1-2 9-10 13-19 11-6-1-10-5-13-10Z" fill="#239eaa"/>
+  <path d="M25 43c1 6 5 11 11 13l1-12Z" fill="#13848d"/>
+  <circle cx="15" cy="36" r="2.4" fill="#0b1829"/>
+  <!-- Rider: off-balance torso, one hand braced, the other thrown overhead. -->
+  <circle cx="19" cy="8" r="3.3" fill="#f8d390"/>
+  <path d="m21 14 6 8-7 4-5-3m12-1 5 4 2 7M23 17l7-2 4 5M22 15l-8 1-4-7" fill="none" stroke="#f8d390" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m5 17 2 3m30-12 2-3" fill="none" stroke="#f8d390" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>
 </svg>
