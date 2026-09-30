@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { localApi, type BiggestTrade, type BiggestTradesResponse, type TradeFilters } from "./api";
 
 const defaults: TradeFilters = { ticker: "", asset_type: "", instrument: "", min_size: "", max_size: "", min_notional: "", max_notional: "", observed_from: "", observed_to: "", sort_by: "notional", sort_order: "desc" };
+const savedTradeFilters = (): TradeFilters => { try { return { ...defaults, ...JSON.parse(localStorage.getItem("whale-rider.trade-filters") ?? "{}") }; } catch { return { ...defaults }; } };
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : "The trade request failed.";
 
 export function appliedTradeFilters(draft: TradeFilters): TradeFilters {
@@ -42,10 +43,10 @@ function optionType(trade: BiggestTrade): "Call" | "Put" | "Unknown" | "?" {
 export function BiggestTrades() {
   const [showSideHelp, setShowSideHelp] = useState(false);
   const [result, setResult] = useState<BiggestTradesResponse | null>(null);
-  const [draft, setDraft] = useState<TradeFilters>({ ...defaults });
-  const [filters, setFilters] = useState<TradeFilters>({ ...defaults });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [draft, setDraft] = useState<TradeFilters>(() => savedTradeFilters());
+  const [filters, setFilters] = useState<TradeFilters>(() => savedTradeFilters());
+  const [page, setPage] = useState(() => Number(localStorage.getItem("whale-rider.trade-page") ?? 1));
+  const [pageSize, setPageSize] = useState(() => Number(localStorage.getItem("whale-rider.trade-page-size") ?? 20));
   const [refresh, setRefresh] = useState(0);
   const [tickerInput, setTickerInput] = useState("");
   const [loading, setLoading] = useState(true);
@@ -53,6 +54,7 @@ export function BiggestTrades() {
   const [tickerChoiceOpen, setTickerChoiceOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
+  useEffect(() => { localStorage.setItem("whale-rider.trade-filters", JSON.stringify(filters)); localStorage.setItem("whale-rider.trade-page", String(page)); localStorage.setItem("whale-rider.trade-page-size", String(pageSize)); }, [filters, page, pageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,11 +109,11 @@ export function BiggestTrades() {
     <div className="card-header"><div><h2>Biggest watched trades</h2><p>Search saved executions across watched stocks and options.</p></div><button className="quiet" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button></div>
     <div className="trade-watchlist"><label htmlFor="biggest-trade-ticker">Add ticker</label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(true)} disabled={addingTicker}>{addingTicker ? "Adding..." : "Add to watchlist"}</button>{tickerChoiceOpen && <div className="ticker-choice" role="dialog" aria-label="Choose ticker watch scope"><strong>What should be watched for {tickerInput.trim().toUpperCase()}?</strong><button className="quiet" type="button" onClick={() => void addTicker(false)}>Ticker only</button><button className="primary" type="button" onClick={() => void addTicker(true)}>Ticker + all option chains</button><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(false)}>Cancel</button></div>}</div>
     <details className="ticker-help"><summary>Adding ticker help</summary><p>Enter a stock ticker such as AAPL, or an option contract such as AAPL260619C00200000. Choose ticker only for stock ticks, or ticker + all option chains to discover every listed option.</p></details>
-    <form className="trade-search" onSubmit={apply}>
+    <details className="trade-filter-panel"><summary>Trade filters</summary><form className="trade-search" onSubmit={apply}>
       <div className="trade-search-grid">
         <label>Watched ticker<select value={draft.ticker} onChange={(event) => edit("ticker", event.target.value)}><option value="">All watched tickers</option>{result?.watched_tickers.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}</select></label>
         <label>Asset<select value={draft.asset_type} onChange={(event) => edit("asset_type", event.target.value)}><option value="">Stocks &amp; options</option><option value="stock">Stocks</option><option value="option">Options</option></select></label>
-        <label className="trade-instrument-field">Exact instrument<input placeholder="Stock or option symbol" value={draft.instrument} onChange={(event) => edit("instrument", event.target.value)} /></label>
+        <label className="trade-instrument-field">Exact instrument <span className="field-help" title="Stock example: AAPL. Option example: AAPL260619C00200000 (underlying + YYMMDD + C/P + 8-digit strike).">ⓘ</span><input placeholder="AAPL or AAPL260619C00200000" value={draft.instrument} onChange={(event) => edit("instrument", event.target.value)} /></label>
         <label>Minimum size<input type="number" min="0" step="any" placeholder="Any" value={draft.min_size} onChange={(event) => edit("min_size", event.target.value)} /></label>
         <label>Maximum size<input type="number" min="0" step="any" placeholder="Any" value={draft.max_size} onChange={(event) => edit("max_size", event.target.value)} /></label>
         <label>Minimum notional ($)<input type="number" min="0" step="any" placeholder="Any" value={draft.min_notional} onChange={(event) => edit("min_notional", event.target.value)} /></label>
@@ -125,7 +127,7 @@ export function BiggestTrades() {
       <div className="trade-search-actions"><button className="primary" type="submit" disabled={loading}>Apply filters</button><button className="quiet" type="button" onClick={reset}>Reset filters</button><a className="quiet csv-download" href={localApi.tradesCsvUrl(filters)} download aria-disabled={loading || !!error || !result} onClick={(event) => { if (loading || error || !result) event.preventDefault(); }}>Download matching CSV</a></div>
       <p className="trade-search-note">CSV includes all pages matching the applied filters and sort order, with trade metadata.</p>
       {filterError && <p role="alert">{filterError}</p>}
-    </form>
+    </form></details>
     {error && <p className="empty-flow" role="alert">Could not refresh trades: {error}</p>}
     <div className="trade-pagination"><span aria-live="polite">{loading ? "Loading trades..." : `${first}-${last} of ${total} matching trades`}</span><label>Rows per page<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} disabled={loading}><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label><button className="quiet" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {Math.max(1, pages)}</span><button className="quiet" disabled={loading || page >= pages} onClick={() => setPage((value) => value + 1)}>Next</button></div>
     {showSideHelp && <aside id="trade-side-help" className="trade-side-help" aria-label="Side code help">

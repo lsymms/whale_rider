@@ -22,6 +22,8 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .padded-card { padding: 20px; margin-bottom: 18px; }
 .padded-card .action-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .trade-search { padding: 18px 20px; border-bottom: 1px solid #26364a; }
+.trade-filter-panel > summary { padding: 14px 20px; color: #9ce7d8; cursor: pointer; font-weight: 700; }
+.field-help { color: #9ce7d8; cursor: help; }
 .trade-search-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .trade-search label, .trade-pagination label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #96a6bc; font-size: 12px; }
 .trade-search input, .trade-search select, .trade-pagination select { width: 100%; min-width: 0; background: #0a1525; color: #e9f2ff; border: 1px solid #3a5069; border-radius: 6px; padding: 8px; font: inherit; }
