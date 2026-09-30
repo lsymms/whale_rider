@@ -20,7 +20,7 @@ def test_local_env_does_not_override_process_values(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("values", [
-    {"APP_HOST": "0.0.0.0"},
+    {"APP_HOST": "not-an-address"},
     {"APP_PORT": "0"},
     {"APP_PORT": "bad"},
     {"APP_RUNTIME_DIR": r"\\server\share\whale-rider"},

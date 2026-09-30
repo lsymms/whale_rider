@@ -29,6 +29,8 @@ For `-ApiPort 9000 -UiPort 5174`, open `http://127.0.0.1:5174` for the developme
 
 On Windows hosts with a restrictive PowerShell execution policy, `npm` may be blocked because PowerShell selects `npm.ps1`. Invoke `npm.cmd` instead (for example, `npm.cmd run build` from `frontend/`), or use a process-scoped execution-policy bypass for the development script above. Set `PYTHON_EXECUTABLE` in `.env` to choose the Python interpreter used by the PowerShell scripts; if unset, their existing host or project-venv fallback is used. Run backend tests with the checked-in virtual environment: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
 
+To make the app reachable from another device on your LAN, set `APP_HOST=0.0.0.0` and start with `scripts\\start.ps1`; browse to the host's LAN address on port 8787. Opening it through `lsymms.duckdns.org:8787` additionally requires DuckDNS pointing at your public IP, router TCP port forwarding, and a firewall rule. Do not expose the service directly to the internet without authentication and HTTPS.
+
 ## Explore the design
 
 Open [prototype/index.html](prototype/index.html) in a browser. The self-contained design preview demonstrates the dashboard, rule creation, OCR review, and trade suggestion flow. It uses synthetic data, makes no network requests, and does not accept credentials. See [prototype notes](prototype/README.md).

@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [int]$Port = 8787,
+    [string]$BindHost = "",
     [string]$RuntimeDir = "",
     [switch]$SkipDependencyInstall,
     [switch]$SkipUiBuild
@@ -9,6 +10,7 @@ param(
 $ErrorActionPreference = "Stop"
 $envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $root = Split-Path -Parent $PSScriptRoot
+$BindHost = if ($BindHost) { $BindHost } elseif ($env:APP_HOST) { $env:APP_HOST } else { "127.0.0.1" }
 $frontend = Join-Path $root "frontend"
 $python = Get-WhaleRiderPython (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe")
 if (-not (Test-Path -LiteralPath $python)) {
@@ -46,10 +48,10 @@ if (-not (Test-Path -LiteralPath (Join-Path $frontendMirror "dist\index.html")))
 }
 
 if ([string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir = $localRoot }
-$env:APP_HOST = "127.0.0.1"
+$env:APP_HOST = $BindHost
 $env:APP_PORT = "$Port"
 $env:APP_RUNTIME_DIR = $RuntimeDir
 $env:APP_FRONTEND_DIR = Join-Path $frontendMirror "dist"
 $env:PYTHONPATH = "$root;$dependencyDir" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
 
-& $python -m uvicorn backend.app:app --host 127.0.0.1 --port $Port
+& $python -m uvicorn backend.app:app --host $BindHost --port $Port

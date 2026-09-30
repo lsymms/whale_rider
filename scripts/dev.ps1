@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [int]$ApiPort = 8787,
+    [string]$BindHost = "",
     [int]$UiPort = 5173,
     [string]$RuntimeDir = "",
     [switch]$SkipDependencyInstall
@@ -9,6 +10,7 @@ param(
 $ErrorActionPreference = "Stop"
 $envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $root = Split-Path -Parent $PSScriptRoot
+$BindHost = if ($BindHost) { $BindHost } elseif ($env:APP_HOST) { $env:APP_HOST } else { "127.0.0.1" }
 $frontend = Join-Path $root "frontend"
 $python = Get-WhaleRiderPython (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe")
 
@@ -52,7 +54,7 @@ if (-not $SkipDependencyInstall -and -not (Test-Path -LiteralPath (Join-Path $fr
 }
 
 if ([string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir = $localRoot }
-$env:APP_HOST = "127.0.0.1"
+$env:APP_HOST = $BindHost
 $env:APP_PORT = "$ApiPort"
 $env:APP_RUNTIME_DIR = $RuntimeDir
 $env:PYTHONPATH = "$devRoot;$dependencyDir" + $(if ($env:PYTHONPATH) { ";$env:PYTHONPATH" } else { "" })
@@ -65,7 +67,7 @@ $node = (Get-Command node.exe -ErrorAction Stop).Source
 $viteEntry = Join-Path $frontend "node_modules\vite\bin\vite.js"
 # Start-Process joins ArgumentList into a command line: quote paths containing
 # spaces and launch Node directly so the tracked process is the actual server.
-$vite = Start-Process -FilePath $node -WorkingDirectory $frontend -ArgumentList @("`"$viteEntry`"", "--host", "127.0.0.1", "--port", "$UiPort", "--strictPort") -WindowStyle Hidden -PassThru
+    $vite = Start-Process -FilePath $node -WorkingDirectory $frontend -ArgumentList @("`"$viteEntry`"", "--host", $BindHost, "--port", "$UiPort", "--strictPort") -WindowStyle Hidden -PassThru
 $syncJob = Start-Job -ArgumentList $syncSource.ToString(), $root, $devRoot -ScriptBlock {
     param($syncText, $source, $target)
     $sync = [scriptblock]::Create($syncText)
@@ -75,7 +77,7 @@ Push-Location $devRoot
 try {
     Write-Host "Development UI: http://127.0.0.1:$UiPort"
     Write-Host "API reloader:    http://127.0.0.1:$ApiPort (open the Development UI above for hot updates)"
-    & $python -m uvicorn backend.app:app --host 127.0.0.1 --port $ApiPort --reload --reload-dir (Join-Path $devRoot "backend")
+    & $python -m uvicorn backend.app:app --host $BindHost --port $ApiPort --reload --reload-dir (Join-Path $devRoot "backend")
 } finally {
     Pop-Location
     Stop-Job $syncJob

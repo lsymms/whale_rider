@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import ipaddress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -70,8 +71,11 @@ class Settings:
         if environment not in {"development", "test", "production"}:
             raise ConfigurationError("APP_ENV must be development, test, or production.")
         host = source.get("APP_HOST", "127.0.0.1").strip()
-        if host not in {"127.0.0.1", "::1", "localhost"}:
-            raise ConfigurationError("APP_HOST must be a loopback address for the local service.")
+        if host not in {"localhost"}:
+            try:
+                ipaddress.ip_address(host)
+            except ValueError:
+                raise ConfigurationError("APP_HOST must be a valid IP address or localhost.") from None
         try:
             port = int(source.get("APP_PORT", "8787"))
         except ValueError as error:
