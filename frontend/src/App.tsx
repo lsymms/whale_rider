@@ -338,6 +338,7 @@ function Settings() {
   const [tickerSearchError, setTickerSearchError] = useState<string | null>(null);
   const [instrumentSuggestions, setInstrumentSuggestions] = useState<{ symbol: string; name: string; sub_category: string; status?: string }[]>([]);
   const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogUpdatedAt, setCatalogUpdatedAt] = useState<string | null>(null);
   const [chainUnderlying, setChainUnderlying] = useState("NVDA");
   const [expirations, setExpirations] = useState<string[]>([]);
   const [contractsByExpiry, setContractsByExpiry] = useState<Record<string, OptionContractChoice[]>>({});
@@ -373,13 +374,16 @@ function Settings() {
     setTickerSearching(true);
     const timer = window.setTimeout(() => {
       void localApi.searchInstruments(tickerLookup).then((value) => {
-        if (!cancelled) setInstrumentSuggestions(value.instruments);
+        if (!cancelled) {
+          setInstrumentSuggestions(value.instruments);
+          setCatalogUpdatedAt(value.updated_at);
+        }
       }).catch((error) => { if (!cancelled) setTickerSearchError(errorText(error)); })
         .finally(() => { if (!cancelled) setTickerSearching(false); });
     }, 250);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [tickerLookup, selectedTicker]);
-  async function refreshCatalog() { setCatalogBusy(true); try { const result = await localApi.refreshInstruments(); setMessage({ tone: "good", text: `Instrument catalog updated (${result.count} symbols).` }); } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); } finally { setCatalogBusy(false); } }
+  async function refreshCatalog() { setCatalogBusy(true); try { const result = await localApi.refreshInstruments(); setCatalogUpdatedAt(result.updated_at); setMessage({ tone: "good", text: `Instrument catalog updated (${result.count} symbols).` }); } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); } finally { setCatalogBusy(false); } }
 
   useEffect(() => {
     let cancelled = false;
@@ -492,7 +496,6 @@ function Settings() {
         {!selectedTicker && tickerLookup.trim() && <div className="catalog-results" aria-label="Ticker search results" aria-busy={tickerSearching}>
           {tickerSearching ? <p role="status">Searching catalog...</p> : tickerSearchError ? <p role="alert">{tickerSearchError}</p> : instrumentSuggestions.length ? instrumentSuggestions.map((item) => <button type="button" className="catalog-result" key={item.symbol} disabled={ingestionBusy || !settingsLoaded} onClick={() => { setSelectedTicker(item); setInstrumentSuggestions([]); }}><strong>{item.symbol}</strong><span>{item.name} ({item.sub_category}{item.status ? `, ${item.status}` : ""})</span></button>) : <p role="status">No catalog matches. Try another symbol or company name.</p>}
         </div>}</div>
-        <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
         <p className="muted-copy">Enter an exact US ticker such as AAPL, or select a contract using the option-chain picker. Changes save automatically. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
         <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
         <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? watchlist.length}. Option contracts remain tied to their selected underlying ticker.</p>
@@ -513,6 +516,12 @@ function Settings() {
         {Object.entries(ingestion?.chainErrors ?? {}).map(([ticker, error]) => <p role="status" key={ticker}>{ticker}: {error}</p>)}
         {ingestionRows(ingestion).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div></div>)}
         <div className="feed-status"><h3>Connection health, coverage &amp; delay</h3>{feedRows(ingestion).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div><Badge tone={row.detail.startsWith("healthy") ? "good" : row.detail.startsWith("degraded") || row.detail.includes("Awaiting") ? "warn" : "neutral"}>{row.detail.split(" ")[0]}</Badge></div>)}</div>
+      </article>
+      <article className="card padded-card">
+        <h2>Instrument catalog</h2>
+        <p>Searchable ticker names and symbols are cached locally for typeahead. The backend refreshes the catalog when it is older than 24 hours.</p>
+        <p className="muted-copy">Last updated: {catalogUpdatedAt ? new Date(catalogUpdatedAt).toLocaleString() : "Not loaded yet"}</p>
+        <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
       </article>
       <article className="card padded-card"><h2>Manual trading policy</h2><p>Whale Rider does not submit, preview, cancel, or modify broker orders.</p></article>
     </section>
