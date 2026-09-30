@@ -125,11 +125,30 @@ class LocalApiService:
         symbol = ticker.strip().upper()
         if not re.fullmatch(r"[A-Z][A-Z.-]{0,11}", symbol):
             raise ValueError("ticker must use letters, dots, or hyphens")
+        client = getattr(self._monitor, "client", None)
+        validator = getattr(client, "validate_stock_symbol", None)
+        if validator is not None:
+            response = validator(symbol)
+            if response.status != 200:
+                raise ValueError(f"Webull could not resolve {symbol} (HTTP {response.status})")
+            body = response.body
+            rows = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
+            if not any(isinstance(row, dict) and str(row.get("symbol", "")).upper() == symbol for row in rows):
+                raise ValueError(f"Webull did not return a tradable instrument for {symbol}")
         if self._monitor_store is not None:
             current = self.watch_settings()
             current["stock_symbols"] = list(dict.fromkeys([*current["stock_symbols"], symbol]))
             if include_option_chain:
-                current["option_chains"] = list(dict.fromkeys([*current["option_chains"], symbol]))
+                # Warrants and other non-option securities can still be watched
+                # as stocks; only retain a chain when Webull lists contracts.
+                chain_ok = True
+                if client is not None and hasattr(client, "list_option_contracts"):
+                    chain_response = client.list_option_contracts(symbol)
+                    chain_body = chain_response.body if chain_response.status == 200 else {}
+                    chain_rows = chain_body.get("data", chain_body.get("result", [])) if isinstance(chain_body, dict) else []
+                    chain_ok = bool(chain_rows)
+                if chain_ok:
+                    current["option_chains"] = list(dict.fromkeys([*current["option_chains"], symbol]))
             self.save_watch_settings(current)
         else:
             self._ingestion.add_stock_symbol(symbol)

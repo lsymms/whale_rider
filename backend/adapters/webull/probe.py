@@ -165,6 +165,13 @@ class WebullClient:
             f"/market-data/stocks/ticks/list?symbol={symbol}&category=US_STOCK&count=1000", version="v3"
         ))
 
+    def validate_stock_symbol(self, symbol: str) -> HttpResponse:
+        """Resolve a stock, ETF, warrant, unit, or right before watching it."""
+        encoded = urllib.parse.quote(symbol.strip().upper(), safe="")
+        return self._transport(self._signed_request(
+            f"/market-data/stocks/snapshots/list?symbols={encoded}&category=US_STOCK&extend_hour_required=false&overnight_required=false", version="v3"
+        ))
+
     def _signed_request(self, path: str, *, version: str = "v2") -> HttpRequest:
         timestamp = self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         signing_headers = {
