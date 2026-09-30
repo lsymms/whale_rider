@@ -7,9 +7,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $root = Split-Path -Parent $PSScriptRoot
 $frontend = Join-Path $root "frontend"
-$python = Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
+$python = Get-WhaleRiderPython (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe")
 if (-not (Test-Path -LiteralPath $python)) {
     throw "Python 3.13 was not found at $python. Install Python 3.12+ and update this launcher."
 }

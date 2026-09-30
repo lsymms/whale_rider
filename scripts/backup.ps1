@@ -5,8 +5,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$python = Join-Path $repoRoot ".venv\Scripts\python.exe"
+$python = Get-WhaleRiderPython (Join-Path $repoRoot ".venv\Scripts\python.exe")
 if (!(Test-Path -LiteralPath $python)) { throw "Project virtual environment Python was not found." }
 $runtime = [IO.Path]::GetFullPath($RuntimeDir)
 $backupRoot = [IO.Path]::GetFullPath($BackupDir)

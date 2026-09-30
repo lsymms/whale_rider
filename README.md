@@ -27,7 +27,7 @@ For `-ApiPort 9000 -UiPort 5174`, open `http://127.0.0.1:5174` for the developme
 
 ### PowerShell command note
 
-On Windows hosts with a restrictive PowerShell execution policy, `npm` may be blocked because PowerShell selects `npm.ps1`. Invoke `npm.cmd` instead (for example, `npm.cmd run build` from `frontend/`), or use a process-scoped execution-policy bypass for the development script above. Run backend tests with the checked-in virtual environment: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
+On Windows hosts with a restrictive PowerShell execution policy, `npm` may be blocked because PowerShell selects `npm.ps1`. Invoke `npm.cmd` instead (for example, `npm.cmd run build` from `frontend/`), or use a process-scoped execution-policy bypass for the development script above. Set `PYTHON_EXECUTABLE` in `.env` to choose the Python interpreter used by the PowerShell scripts; if unset, their existing host or project-venv fallback is used. Run backend tests with the checked-in virtual environment: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
 
 ## Explore the design
 

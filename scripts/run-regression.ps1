@@ -5,11 +5,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $hostRoot = Join-Path $env:LOCALAPPDATA "WhaleRider\regression"
 $pythonDeps = Join-Path $hostRoot "python-deps"
 $sourceMirror = Join-Path $hostRoot "source"
-$python = Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
+$python = Get-WhaleRiderPython (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe")
 
 if (-not (Test-Path -LiteralPath $python)) {
     throw "Python 3.12+ was not found at $python. Set up host-local Python before running regression."

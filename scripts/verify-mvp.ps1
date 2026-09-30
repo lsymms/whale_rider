@@ -4,9 +4,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$envLoader = Join-Path $PSScriptRoot "load-env.ps1"; . $envLoader; Import-WhaleRiderEnv
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
-$python = if (Test-Path -LiteralPath $venvPython) { $venvPython } else { "python" }
+$python = Get-WhaleRiderPython (Join-Path $repoRoot ".venv\Scripts\python.exe")
 
 Push-Location $repoRoot
 try {
