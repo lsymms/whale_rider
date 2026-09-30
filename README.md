@@ -31,6 +31,8 @@ On Windows hosts with a restrictive PowerShell execution policy, `npm` may be bl
 
 To make the app reachable from another device on your LAN, set `APP_HOST=0.0.0.0` and start with `scripts\\start.ps1`; browse to the host's LAN address on port 8787. Opening it through `lsymms.duckdns.org:8787` additionally requires DuckDNS pointing at your public IP, router TCP port forwarding, and a firewall rule. Do not expose the service directly to the internet without authentication and HTTPS.
 
+For independent development, run `scripts\\start-backend.ps1` and `scripts\\start-frontend.ps1` in separate terminals. Frontend edits only require the browser/Vite refresh. Restart the backend after changing Python files, migrations, `.env`, `requirements.txt`, or backend routes; a migration must run before the backend can use new tables.
+
 ## Explore the design
 
 Open [prototype/index.html](prototype/index.html) in a browser. The self-contained design preview demonstrates the dashboard, rule creation, OCR review, and trade suggestion flow. It uses synthetic data, makes no network requests, and does not accept credentials. See [prototype notes](prototype/README.md).
