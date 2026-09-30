@@ -19,6 +19,9 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .ticker-help p, .ticker-help span { display: block; margin: 7px 0; line-height: 1.5; }
 .ticker-label { cursor: help; }
 .ticker-label span { color: #9ce7d8; }
+.trade-watchlist-panel > summary { padding: 14px 20px; color: #9ce7d8; cursor: pointer; font-weight: 700; border-bottom: 1px solid #26364a; }
+.overview-watchlist { display: flex; gap: 12px; flex-wrap: wrap; padding: 10px 20px 14px; color: #91a4ba; font-size: 12px; border-bottom: 1px solid #26364a; }
+.overview-watchlist strong { color: #d9e3f1; }
 .trade-filter { flex-wrap: wrap; }
 .trade-filter select { max-width: 100%; }
 .padded-card { padding: 20px; margin-bottom: 18px; }
