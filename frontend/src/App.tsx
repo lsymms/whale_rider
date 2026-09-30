@@ -45,9 +45,12 @@ function OptionChain({ expirations, contractsByExpiry, expanded, loadingExpiry, 
       return strike || left.instrument_id.localeCompare(right.instrument_id);
     });
     const isLoading = loadingExpiry === expiry;
+    const calls = new Map(rows.filter((item) => item.right === "CALL").map((item) => [item.strike ?? item.instrument_id, item]));
+    const puts = new Map(rows.filter((item) => item.right === "PUT").map((item) => [item.strike ?? item.instrument_id, item]));
+    const strikes = [...new Set([...calls.keys(), ...puts.keys()])].sort((left, right) => (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity));
     return <section className="chain-expiry" key={expiry}>
       <h3><button className="chain-expiry-toggle" type="button" aria-expanded={isExpanded} disabled={disabled || loadingExpiry !== null} onClick={() => toggle(expiry)}><span>{expiry}</span><span>{isLoading ? "Loading..." : isExpanded ? "Collapse" : "Expand"}</span></button></h3>
-      {isExpanded && (isLoading ? <p className="chain-loading">Loading listed contracts...</p> : <div className="chain-columns"><div><h4>Calls</h4>{rows.filter((item) => item.right === "CALL").map((item) => <button className="chain-contract call" type="button" disabled={disabled} key={item.instrument_id} onClick={() => select(item)}><strong>{item.strike ?? "—"}</strong><span>{item.instrument_id}</span></button>)}</div><div><h4>Puts</h4>{rows.filter((item) => item.right === "PUT").map((item) => <button className="chain-contract put" type="button" disabled={disabled} key={item.instrument_id} onClick={() => select(item)}><strong>{item.strike ?? "—"}</strong><span>{item.instrument_id}</span></button>)}</div></div>)}
+      {isExpanded && (isLoading ? <p className="chain-loading">Loading listed contracts...</p> : <div className="chain-table"><div className="chain-table-header"><span>Call</span><span>Strike</span><span>Put</span></div>{strikes.map((strike) => { const call = calls.get(strike); const put = puts.get(strike); return <div className="chain-table-row" key={strike}><div className="chain-side call">{call && <><span><strong>{call.instrument_id}</strong><small>Call expiring {expiry}</small></span><button type="button" disabled={disabled} aria-label={`Add call ${call.instrument_id}`} onClick={() => select(call)}>+</button></>}</div><strong className="chain-strike">{Number.parseFloat(strike).toFixed(2)}</strong><div className="chain-side put">{put && <><button type="button" disabled={disabled} aria-label={`Add put ${put.instrument_id}`} onClick={() => select(put)}>+</button><span><strong>{put.instrument_id}</strong><small>Put expiring {expiry}</small></span></>}</div></div>; })}</div>)}
     </section>;
   })}</div>;
 }
