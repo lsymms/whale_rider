@@ -189,6 +189,16 @@ def option_contracts(underlying: str, request: Request, expiry: str | None = Non
     except ValueError as error:
         raise failure(error) from error
 
+@router.get("/instruments/search")
+def instrument_search(request: Request, q: str = "") -> dict[str, object]:
+    try: return service(request).search_instrument_catalog(q)
+    except ValueError as error: raise failure(error) from error
+
+@router.post("/instruments/refresh")
+def instrument_refresh(request: Request) -> dict[str, object]:
+    try: return service(request).refresh_instrument_catalog()
+    except ValueError as error: raise failure(error) from error
+
 
 @router.get("/option-expirations")
 def option_expirations(underlying: str, request: Request) -> dict[str, object]:

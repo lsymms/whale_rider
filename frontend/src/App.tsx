@@ -333,6 +333,8 @@ function Settings() {
   const [allOptions, setAllOptions] = useState<string[]>([]);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [tickerLookup, setTickerLookup] = useState("");
+  const [instrumentSuggestions, setInstrumentSuggestions] = useState<{ symbol: string; name: string; sub_category: string }[]>([]);
+  const [catalogBusy, setCatalogBusy] = useState(false);
   const [chainUnderlying, setChainUnderlying] = useState("NVDA");
   const [expirations, setExpirations] = useState<string[]>([]);
   const [contractsByExpiry, setContractsByExpiry] = useState<Record<string, OptionContractChoice[]>>({});
@@ -360,6 +362,8 @@ function Settings() {
     catch (error) { setMessage({ tone: "bad", text: errorText(error) }); }
     finally { setIngestionBusy(false); }
   }
+  useEffect(() => { if (!tickerLookup.trim()) { setInstrumentSuggestions([]); return; } const timer = window.setTimeout(() => { void localApi.searchInstruments(tickerLookup).then((value) => setInstrumentSuggestions(value.instruments)).catch(() => setInstrumentSuggestions([])); }, 250); return () => window.clearTimeout(timer); }, [tickerLookup]);
+  async function refreshCatalog() { setCatalogBusy(true); try { const result = await localApi.refreshInstruments(); setMessage({ tone: "good", text: `Instrument catalog updated (${result.count} symbols).` }); } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); } finally { setCatalogBusy(false); } }
 
   useEffect(() => {
     let cancelled = false;
@@ -465,7 +469,8 @@ function Settings() {
       </article>
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
+        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" list="instrument-suggestions" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><datalist id="instrument-suggestions">{instrumentSuggestions.map((item) => <option key={item.symbol} value={item.symbol}>{item.name} ({item.sub_category})</option>)}</datalist><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
+        <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
         <p className="muted-copy">Enter an exact US ticker such as AAPL, or select a contract using the option-chain picker. Changes save automatically. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
         <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
         <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? watchlist.length}. Option contracts remain tied to their selected underlying ticker.</p>

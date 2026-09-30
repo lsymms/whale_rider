@@ -50,6 +50,36 @@ class LocalApiService:
         # expiries does not repeat that provider request.
         self._option_chain_cache: dict[str, tuple[OptionContractChoice, ...]] = {}
         self._option_chain_cached_at: dict[str, float] = {}
+        self._instrument_catalog: list[dict[str, str]] = []
+        self._instrument_catalog_at = 0.0
+
+    def refresh_instrument_catalog(self) -> dict[str, object]:
+        client = getattr(self._monitor, "client", None)
+        if client is None or not hasattr(client, "list_stock_instruments"):
+            raise ValueError("Webull instrument catalog is unavailable")
+        rows, cursor, seen = [], None, set()
+        while True:
+            response = client.list_stock_instruments(cursor)
+            if response.status != 200:
+                raise ValueError(f"Webull instrument catalog failed (HTTP {response.status})")
+            body = response.body if isinstance(response.body, dict) else {}
+            items = body.get("data", body.get("result", []))
+            for item in items if isinstance(items, list) else []:
+                if isinstance(item, dict) and item.get("symbol"):
+                    rows.append({"symbol": str(item["symbol"]).upper(), "name": str(item.get("name", "")), "sub_category": str(item.get("sub_category", item.get("category", "US_STOCK")))})
+            cursor = body.get("pagination_key")
+            if not cursor or cursor in seen: break
+            seen.add(cursor)
+        self._instrument_catalog = list({item["symbol"]: item for item in rows}.values())
+        self._instrument_catalog_at = time.time()
+        return {"count": len(self._instrument_catalog), "updated_at": datetime.fromtimestamp(self._instrument_catalog_at, UTC).isoformat()}
+
+    def search_instrument_catalog(self, query: str = "") -> dict[str, object]:
+        if not self._instrument_catalog or time.time() - self._instrument_catalog_at > 86400:
+            self.refresh_instrument_catalog()
+        needle = query.strip().upper()
+        rows = [item for item in self._instrument_catalog if not needle or needle in item["symbol"] or needle in item["name"].upper()]
+        return {"instruments": rows[:50], "updated_at": datetime.fromtimestamp(self._instrument_catalog_at, UTC).isoformat()}
 
     def capabilities(self) -> dict[str, object]:
         if self._capability_report is not None:

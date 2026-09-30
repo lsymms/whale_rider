@@ -193,6 +193,8 @@ export const localApi = {
   optionExpirations: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; expirations: string[] }>(`/option-expirations?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
   optionContracts: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
   optionContractsForExpiry: (underlying: string, expiry: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}&expiry=${encodeURIComponent(expiry)}`, "GET", undefined, fetcher, base),
+  searchInstruments: (query: string) => requestJson<{ instruments: { symbol: string; name: string; sub_category: string }[]; updated_at: string }>(`/instruments/search?q=${encodeURIComponent(query)}`, "GET"),
+  refreshInstruments: () => requestJson<{ count: number; updated_at: string }>("/instruments/refresh", "POST", {}),
 };
 
 function safeCapability(value: unknown): ProbeCapability {

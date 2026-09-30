@@ -172,6 +172,13 @@ class WebullClient:
             f"/market-data/stocks/snapshots/list?symbols={encoded}&category=US_STOCK&extend_hour_required=false&overnight_required=false", version="v3"
         ))
 
+    def list_stock_instruments(self, pagination_key: str | None = None) -> HttpResponse:
+        params = {"category": "US_STOCK", "status": "OC"}
+        if pagination_key:
+            params["pagination_key"] = pagination_key
+        path = "/trading/instruments/stocks/profiles/list?" + urllib.parse.urlencode(params)
+        return self._transport(self._signed_request(path, version="v3"))
+
     def _signed_request(self, path: str, *, version: str = "v2") -> HttpRequest:
         timestamp = self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         signing_headers = {
