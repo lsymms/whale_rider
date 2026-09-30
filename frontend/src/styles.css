@@ -17,6 +17,8 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .ticker-help { margin: 8px 20px; color: #91a4ba; font-size: 12px; }
 .ticker-help summary { color: #9ce7d8; cursor: pointer; }
 .ticker-help p, .ticker-help span { display: block; margin: 7px 0; line-height: 1.5; }
+.ticker-label { cursor: help; }
+.ticker-label span { color: #9ce7d8; }
 .trade-filter { flex-wrap: wrap; }
 .trade-filter select { max-width: 100%; }
 .padded-card { padding: 20px; margin-bottom: 18px; }
