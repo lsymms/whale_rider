@@ -50,6 +50,7 @@ export function BiggestTrades() {
   const [tickerInput, setTickerInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [addingTicker, setAddingTicker] = useState(false);
+  const [tickerChoiceOpen, setTickerChoiceOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
 
@@ -85,12 +86,13 @@ export function BiggestTrades() {
   }
   function reset() { setDraft({ ...defaults }); setFilters({ ...defaults }); setPage(1); setFilterError(null); }
 
-  async function addTicker() {
+  async function addTicker(includeOptionChain = false) {
     const symbol = tickerInput.trim().toUpperCase();
     if (!/^[A-Z][A-Z.-]{0,11}$/.test(symbol)) { setError("Enter a US ticker using letters, dots, or hyphens."); return; }
     setAddingTicker(true);
     try {
-      await localApi.addBiggestTradesTicker(symbol);
+      setTickerChoiceOpen(false);
+      await localApi.addBiggestTradesTicker(symbol, includeOptionChain);
       setTickerInput(""); setDraft((current) => ({ ...current, ticker: symbol }));
       setFilters((current) => ({ ...current, ticker: symbol })); setPage(1);
     } catch (reason) { setError(errorText(reason)); }
@@ -103,7 +105,8 @@ export function BiggestTrades() {
   const last = first ? first + (result?.trades.length ?? 0) - 1 : 0;
   return <article className="card biggest-trades">
     <div className="card-header"><div><h2>Biggest watched trades</h2><p>Search saved executions across watched stocks and options.</p></div><button className="quiet" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button></div>
-    <div className="trade-watchlist"><label htmlFor="biggest-trade-ticker">Add ticker</label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addTicker(); } }} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => void addTicker()} disabled={addingTicker}>{addingTicker ? "Adding..." : "Add to watchlist"}</button></div>
+    <div className="trade-watchlist"><label htmlFor="biggest-trade-ticker">Add ticker</label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(true)} disabled={addingTicker}>{addingTicker ? "Adding..." : "Add to watchlist"}</button>{tickerChoiceOpen && <div className="ticker-choice" role="dialog" aria-label="Choose ticker watch scope"><strong>What should be watched for {tickerInput.trim().toUpperCase()}?</strong><button className="quiet" type="button" onClick={() => void addTicker(false)}>Ticker only</button><button className="primary" type="button" onClick={() => void addTicker(true)}>Ticker + all option chains</button><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(false)}>Cancel</button></div>}</div>
+    <details className="ticker-help"><summary>Adding ticker help</summary><p>Enter a stock ticker such as AAPL, or an option contract such as AAPL260619C00200000. Choose ticker only for stock ticks, or ticker + all option chains to discover every listed option.</p></details>
     <form className="trade-search" onSubmit={apply}>
       <div className="trade-search-grid">
         <label>Watched ticker<select value={draft.ticker} onChange={(event) => edit("ticker", event.target.value)}><option value="">All watched tickers</option>{result?.watched_tickers.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}</select></label>

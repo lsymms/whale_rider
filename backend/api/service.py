@@ -120,7 +120,7 @@ class LocalApiService:
             for event in rows[:limit]
         ]}
 
-    def add_watched_ticker(self, ticker: str) -> dict[str, object]:
+    def add_watched_ticker(self, ticker: str, include_option_chain: bool = False) -> dict[str, object]:
         """Add a stock to the panel's scope and the active feed, if running."""
         symbol = ticker.strip().upper()
         if not re.fullmatch(r"[A-Z][A-Z.-]{0,11}", symbol):
@@ -128,6 +128,8 @@ class LocalApiService:
         if self._monitor_store is not None:
             current = self.watch_settings()
             current["stock_symbols"] = list(dict.fromkeys([*current["stock_symbols"], symbol]))
+            if include_option_chain:
+                current["option_chains"] = list(dict.fromkeys([*current["option_chains"], symbol]))
             self.save_watch_settings(current)
         else:
             self._ingestion.add_stock_symbol(symbol)

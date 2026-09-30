@@ -14,6 +14,9 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 
 .trade-metadata { max-width: 32rem; max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; }
 .biggest-trades { min-width: 0; }
+.ticker-help { margin: 8px 20px; color: #91a4ba; font-size: 12px; }
+.ticker-help summary { color: #9ce7d8; cursor: pointer; }
+.ticker-help p, .ticker-help span { display: block; margin: 7px 0; line-height: 1.5; }
 .trade-filter { flex-wrap: wrap; }
 .trade-filter select { max-width: 100%; }
 .padded-card { padding: 20px; margin-bottom: 18px; }

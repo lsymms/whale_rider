@@ -390,10 +390,15 @@ function Settings() {
     const ticker = chainUnderlying.trim().toUpperCase();
     if (!/^[A-Z][A-Z.-]{0,11}$/.test(ticker)) { setMessage({ tone: "warn", text: "Enter a valid underlying ticker." }); return; }
     setAllOptions((items) => [...new Set([...items, ticker])]);
-    setMessage({ tone: "warn", text: "Option chain added to your draft. Save watch settings to apply." });
+    setMessage({ tone: "good", text: "Option chain saved. The backend will begin discovering contracts." });
   }
 
   const watchlist = [...new Set(symbols.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean))];
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const timer = window.setTimeout(() => { void saveSettings(); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [symbols, contracts, allOptions, settingsLoaded]);
   function addTicker() {
     const ticker = tickerLookup.trim().toUpperCase();
     if (!/^[A-Z][A-Z.-]{0,11}$/.test(ticker)) {
@@ -406,7 +411,7 @@ function Settings() {
     }
     setSymbols((current) => [...new Set([...current.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), ticker])].join(", "));
     setTickerLookup("");
-    setMessage({ tone: "good", text: `${ticker} added to the draft watchlist. Save settings to apply.` });
+    setMessage({ tone: "good", text: `${ticker} saved to the watchlist.` });
   }
 
   function removeTicker(ticker: string) {
@@ -447,7 +452,7 @@ function Settings() {
     const underlying = choice.underlying;
     if (contracts.some((item) => item.instrument_id === instrumentId)) { setMessage({ tone: "warn", text: "That option contract is already selected." }); return; }
     setContracts((items) => [...items, { instrument_id: instrumentId, underlying }]);
-    setMessage({ tone: "good", text: `${instrumentId} added to the draft. Save settings to apply.` });
+    setMessage({ tone: "good", text: `${instrumentId} saved to the watchlist.` });
   }
 
   return (
@@ -461,7 +466,7 @@ function Settings() {
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
         <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
-        <p className="muted-copy">Enter an exact US ticker to add it. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
+        <p className="muted-copy">Enter an exact US ticker such as AAPL, or select a contract using the option-chain picker. Changes save automatically. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
         <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
         <p className="muted-copy">Watched stocks: {ingestion?.stockSymbolCount ?? watchlist.length}. Option contracts remain tied to their selected underlying ticker.</p>
         <div className="option-picker">
@@ -473,7 +478,7 @@ function Settings() {
           {expirations.length > 0 && <OptionChain expirations={expirations} contractsByExpiry={contractsByExpiry} expanded={expandedExpirations} loadingExpiry={loadingExpiry} disabled={ingestionBusy || !settingsLoaded} select={addContract} toggle={(expiry) => void toggleExpiration(expiry)} />}
           {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || !settingsLoaded} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
         </div>
-        <div className="action-row"><button className="primary" disabled={ingestionBusy || !settingsLoaded} onClick={() => void saveSettings()}>{ingestionBusy ? "Saving..." : "Save watch settings"}</button><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button></div>
+        <div className="action-row"><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button></div>
         <p className="muted-copy">Keeps the largest 10,000 ticks per watched stock or option contract, including provider metadata. Option totals use Webull's contract multiplier; trades awaiting metadata are stored and ranked when it arrives.</p>
         {ingestion?.configurationError && <p role="status">{ingestion.configurationError}</p>}
         {ingestion?.historyDescription && <p className="muted-copy">{ingestion.historyDescription} Startup history pending: {ingestion.historyPending ?? 0} instruments.</p>}

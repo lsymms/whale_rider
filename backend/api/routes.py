@@ -173,7 +173,10 @@ def download_trades(request: Request, query: TradeQuery = Depends(trade_query)):
 @router.post("/market/biggest-trades/watchlist")
 async def add_biggest_trades_watch_ticker(payload: dict[str, object], request: Request) -> dict[str, object]:
     try:
-        return service(request).add_watched_ticker(required_text(payload, "ticker"))
+        include_chain = payload.get("include_option_chain", False)
+        if not isinstance(include_chain, bool):
+            raise ValueError("include_option_chain must be boolean")
+        return service(request).add_watched_ticker(required_text(payload, "ticker"), include_chain)
     except ValueError as error:
         raise failure(error) from error
 

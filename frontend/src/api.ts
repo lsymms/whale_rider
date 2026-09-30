@@ -183,7 +183,13 @@ export const localApi = {
     const query = new URLSearchParams(); if (ticker) query.set("ticker", ticker); if (assetType) query.set("asset_type", assetType);
     return requestJson<BiggestTradesResponse>(`/market/biggest-trades${query.size ? `?${query.toString()}` : ""}`, "GET", undefined, fetcher, base);
   },
-  addBiggestTradesTicker: (ticker: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<BiggestTradesResponse>("/market/biggest-trades/watchlist", "POST", { ticker }, fetcher, base),
+  addBiggestTradesTicker: (ticker: string, includeOptionChainOrFetcher: boolean | FetchLike = false, fetcherOrBase: FetchLike | string = fetch, base = localApiBase()) => {
+    const includeOptionChain = typeof includeOptionChainOrFetcher === "boolean" ? includeOptionChainOrFetcher : false;
+    const requestFetcher = typeof includeOptionChainOrFetcher === "function" ? includeOptionChainOrFetcher : fetch;
+    const requestBase = typeof includeOptionChainOrFetcher === "function" && typeof fetcherOrBase === "string" ? fetcherOrBase : base;
+    const body = includeOptionChain ? { ticker, include_option_chain: true } : { ticker };
+    return requestJson<BiggestTradesResponse>("/market/biggest-trades/watchlist", "POST", body, requestFetcher, requestBase);
+  },
   optionExpirations: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; expirations: string[] }>(`/option-expirations?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
   optionContracts: (underlying: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}`, "GET", undefined, fetcher, base),
   optionContractsForExpiry: (underlying: string, expiry: string, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<{ underlying: string; contracts: OptionContractChoice[] }>(`/option-contracts?underlying=${encodeURIComponent(underlying)}&expiry=${encodeURIComponent(expiry)}`, "GET", undefined, fetcher, base),
