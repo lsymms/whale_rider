@@ -37,7 +37,9 @@ class BackendMonitor:
         if self.client is None:
             return
         self._started = datetime.now(UTC).isoformat()
-        for name, target in (("chains", self._discover), ("stock", lambda: self._poll("stock")), ("options", lambda: self._poll("option"))):
+        # Seed underlying stocks first so a restart catches the newest available
+        # stock window before slower option-chain discovery begins.
+        for name, target in (("stock", lambda: self._poll("stock")), ("chains", self._discover), ("options", lambda: self._poll("option"))):
             thread = Thread(target=target, name=f"watch-{name}", daemon=True)
             self._threads.append(thread)
             thread.start()
@@ -193,7 +195,7 @@ class BackendMonitor:
             feed.update(requested_contracts=count, effective_cycle_seconds=max(10, count * self.interval),
                         polled_contracts=sum(1 for (asset, identifier) in history if (asset == "stock" and key == "stock" and identifier in active_stocks) or (asset == "option" and key == "options" and identifier in active_options)),
                         freshness_seconds=(datetime.now(UTC) - datetime.fromisoformat(feed["last_event_at"])).total_seconds() if feed["last_event_at"] else None)
-        active = {("stock", s) for s in settings["stock_symbols"]} | {("option", c["instrument_id"]) for c in contracts}
+        active = {("stock", s) for s in active_stocks} | {("option", c["instrument_id"]) for c in contracts}
         completed = len(active & history.keys())
         return {"state": "running" if self.client is not None and not self._stop.is_set() else "stopped",
                 "stock_symbols": settings["stock_symbols"], "option_contracts": [c["instrument_id"] for c in contracts],
