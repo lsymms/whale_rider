@@ -53,6 +53,10 @@ class LocalApiService:
         self._instrument_catalog: list[dict[str, str]] = []
         self._instrument_catalog_at = 0.0
 
+    def _catalog_rows(self) -> list[dict[str, str]]:
+        with self._monitor_store.database.connect() as db:
+            return [dict(row) for row in db.execute("SELECT symbol, name, sub_category, status FROM instrument_catalog ORDER BY symbol")]
+
     def refresh_instrument_catalog(self) -> dict[str, object]:
         client = getattr(self._monitor, "client", None)
         if client is None or not hasattr(client, "list_stock_instruments"):
@@ -72,9 +76,16 @@ class LocalApiService:
             seen.add(cursor)
         self._instrument_catalog = list({item["symbol"]: item for item in rows}.values())
         self._instrument_catalog_at = time.time()
-        return {"count": len(self._instrument_catalog), "updated_at": datetime.fromtimestamp(self._instrument_catalog_at, UTC).isoformat()}
+        updated_at = datetime.fromtimestamp(self._instrument_catalog_at, UTC).isoformat()
+        with self._monitor_store.database.connect() as db:
+            db.executemany("INSERT OR REPLACE INTO instrument_catalog(symbol,name,sub_category,status,updated_at) VALUES (?,?,?,?,?)", [(item["symbol"], item["name"], item["sub_category"], item["status"], updated_at) for item in self._instrument_catalog])
+            db.commit()
+        return {"count": len(self._instrument_catalog), "updated_at": updated_at}
 
     def search_instrument_catalog(self, query: str = "") -> dict[str, object]:
+        if not self._instrument_catalog:
+            self._instrument_catalog = self._catalog_rows()
+            self._instrument_catalog_at = time.time()
         if not self._instrument_catalog or time.time() - self._instrument_catalog_at > 86400:
             self.refresh_instrument_catalog()
         needle = query.strip().upper()
