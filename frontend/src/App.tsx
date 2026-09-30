@@ -495,7 +495,9 @@ function Settings() {
     const instrumentId = choice.instrument_id;
     const underlying = choice.underlying;
     if (contracts.some((item) => item.instrument_id === instrumentId)) { setMessage({ tone: "warn", text: "That option contract is already selected." }); return; }
-    setContracts((items) => [...items, { instrument_id: instrumentId, underlying }]);
+    const nextContracts = [...contracts, { instrument_id: instrumentId, underlying }];
+    setContracts(nextContracts);
+    void localApi.saveWatchSettings({ stock_symbols: watchlist, option_contracts: nextContracts, option_chains: allOptions }).catch((error) => setMessage({ tone: "bad", text: errorText(error) }));
     setMessage({ tone: "good", text: `${instrumentId} saved to the watchlist.` });
   }
 
@@ -529,7 +531,7 @@ function Settings() {
           <p className="muted-copy">All listed strikes and expirations are discovered and refreshed by the backend. Large chains take longer to poll; coverage and delay are shown below.</p>
           <div className="watchlist-chips" aria-label="Watched option chains">{allOptions.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker} - all options<button type="button" aria-label={`Remove all options for ${ticker}`} disabled={ingestionBusy} onClick={() => setAllOptions((items) => items.filter((item) => item !== ticker))}>&times;</button></span>)}</div>
           {expirations.length > 0 && <OptionChain expirations={expirations} contractsByExpiry={contractsByExpiry} expanded={expandedExpirations} loadingExpiry={loadingExpiry} disabled={ingestionBusy || !settingsLoaded} select={addContract} toggle={(expiry) => void toggleExpiration(expiry)} />}
-          {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" disabled={ingestionBusy || !settingsLoaded} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>Remove</button></li>)}</ul>}
+          {contracts.length > 0 && <ul className="contract-list" aria-label="Selected option contracts">{contracts.map((contract) => <li key={contract.instrument_id}><span><strong>{contract.instrument_id}</strong><small>{contract.underlying}</small></span><button className="remove-contract" type="button" aria-label={`Remove ${contract.instrument_id}`} disabled={ingestionBusy || !settingsLoaded} onClick={() => setContracts((items) => items.filter((item) => item.instrument_id !== contract.instrument_id))}>×</button></li>)}</ul>}
         </div>
         <div className="action-row"><button className="quiet" disabled={ingestionBusy} onClick={() => void refreshIngestion()}>Refresh status</button></div>
         <p className="muted-copy">Keeps the largest 10,000 ticks per watched stock or option contract, including provider metadata. Option totals use Webull's contract multiplier; trades awaiting metadata are stored and ranked when it arrives.</p>
