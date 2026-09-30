@@ -121,7 +121,14 @@ class BackendMonitor:
         due = {}
         while not self._stop.is_set():
             try:
-                scope = [{"instrument_id": s, "underlying": s} for s in self.store.settings()["stock_symbols"]] if asset == "stock" else self.resolved_options()
+                settings = self.store.settings()
+                if asset == "stock":
+                    # Watching an option chain also watches its underlying stock;
+                    # seed that stock with the provider's latest tick window.
+                    stock_symbols = list(dict.fromkeys(settings["stock_symbols"] + settings["option_chains"] + [item["underlying"] for item in settings["option_contracts"]]))
+                    scope = [{"instrument_id": s, "underlying": s} for s in stock_symbols]
+                else:
+                    scope = self.resolved_options()
                 identifiers = {item["instrument_id"] for item in scope}
                 due = {identifier: when for identifier, when in due.items() if identifier in identifiers}
                 ready = [item for item in scope if due.get(item["instrument_id"], 0) <= time.monotonic()]
@@ -179,10 +186,10 @@ class BackendMonitor:
             history = dict(self._history)
             errors = dict(self._discovery_errors)
             pending_chains = [symbol for symbol in self._discovery_symbols() if symbol not in self._chains]
-        active_stocks = set(settings["stock_symbols"])
+        active_stocks = set(settings["stock_symbols"] + settings["option_chains"] + [item["underlying"] for item in settings["option_contracts"]])
         active_options = {c["instrument_id"] for c in contracts}
         for key, feed in feeds.items():
-            count = len(settings["stock_symbols"]) if key == "stock" else len(contracts)
+            count = len(active_stocks) if key == "stock" else len(contracts)
             feed.update(requested_contracts=count, effective_cycle_seconds=max(10, count * self.interval),
                         polled_contracts=sum(1 for (asset, identifier) in history if (asset == "stock" and key == "stock" and identifier in active_stocks) or (asset == "option" and key == "options" and identifier in active_options)),
                         freshness_seconds=(datetime.now(UTC) - datetime.fromisoformat(feed["last_event_at"])).total_seconds() if feed["last_event_at"] else None)
