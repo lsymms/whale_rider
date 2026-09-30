@@ -53,6 +53,9 @@ export function BiggestTrades() {
   const [addingTicker, setAddingTicker] = useState(false);
   const [tickerChoiceOpen, setTickerChoiceOpen] = useState(false);
   const [watchSettings, setWatchSettings] = useState<WatchSettings | null>(null);
+  const [optionLookup, setOptionLookup] = useState("");
+  const [optionChoices, setOptionChoices] = useState<{ instrument_id: string; underlying: string; right?: string | null; expiry?: string | null; strike?: string | null }[]>([]);
+  const [optionLookupBusy, setOptionLookupBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
   useEffect(() => { let cancelled = false; void localApi.watchSettings().then((value) => { if (!cancelled) setWatchSettings(value); }).catch(() => {}); return () => { cancelled = true; }; }, [refresh]);
@@ -102,6 +105,12 @@ export function BiggestTrades() {
     } catch (reason) { setError(errorText(reason)); }
     finally { setAddingTicker(false); }
   }
+  async function lookupOptions() {
+    const underlying = optionLookup.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.\- ]{0,11}$/.test(underlying)) { setError("Enter an underlying ticker before looking up options."); return; }
+    setOptionLookupBusy(true);
+    try { const result = await localApi.optionContracts(underlying); setOptionChoices(result.contracts.slice(0, 100)); if (!result.contracts.length) setError(`No listed options were returned for ${underlying}.`); } catch (reason) { setError(errorText(reason)); } finally { setOptionLookupBusy(false); }
+  }
 
   const total = result?.total ?? 0;
   const pages = result?.total_pages ?? 0;
@@ -110,6 +119,7 @@ export function BiggestTrades() {
   return <article className="card biggest-trades">
     <div className="card-header"><div><h2>Biggest watched trades</h2><p>Search saved executions across watched stocks and options.</p></div><button className="quiet" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button></div>
     <details className="trade-watchlist-panel"><summary>Watched tickers and options</summary><div className="trade-watchlist"><label htmlFor="biggest-trade-ticker" className="ticker-label" title="Enter a stock ticker such as AAPL, or an option contract such as AAPL260619C00200000. Choose ticker only for stock ticks, or ticker + all option chains to discover every listed option.">Add ticker <span aria-hidden="true">ⓘ</span></label><input id="biggest-trade-ticker" className="text-input" placeholder="e.g. AAPL" value={tickerInput} onChange={(event) => setTickerInput(event.target.value)} disabled={addingTicker} /><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(true)} disabled={addingTicker}>{addingTicker ? "Adding..." : "Add to watchlist"}</button>{tickerChoiceOpen && <div className="ticker-choice" role="dialog" aria-label="Choose ticker watch scope"><strong>What should be watched for {tickerInput.trim().toUpperCase()}?</strong><button className="quiet" type="button" onClick={() => void addTicker(false)}>Ticker only</button><button className="primary" type="button" onClick={() => void addTicker(true)}>Ticker + all option chains</button><button className="quiet" type="button" onClick={() => setTickerChoiceOpen(false)}>Cancel</button></div>}</div><div className="overview-watchlist" aria-label="Currently watched instruments"><strong>Currently watched</strong><span>Stocks: {watchSettings?.stock_symbols.join(", ") || "None"}</span><span>All option chains: {watchSettings?.option_chains.join(", ") || "None"}</span><span>Specific options: {watchSettings?.option_contracts.map((item) => item.instrument_id).join(", ") || "None"}</span></div></details>
+    <div className="option-lookup"><label htmlFor="overview-option-lookup">Option lookup</label><input id="overview-option-lookup" className="text-input" placeholder="Underlying, e.g. GME" value={optionLookup} onChange={(event) => setOptionLookup(event.target.value)} /><button className="quiet" type="button" onClick={() => void lookupOptions()} disabled={optionLookupBusy}>{optionLookupBusy ? "Looking up..." : "Lookup options"}</button>{optionChoices.length > 0 && <div className="option-lookup-results">{optionChoices.map((choice) => <button type="button" className={`chain-contract ${choice.right === "PUT" ? "put" : "call"}`} key={choice.instrument_id} onClick={() => { setTickerInput(choice.instrument_id); setOptionChoices([]); }}><strong>{choice.instrument_id}</strong><span>{choice.expiry ?? ""} {choice.right ?? ""} {choice.strike ?? ""}</span></button>)}</div>}</div>
     <details className="trade-filter-panel"><summary>Trade filters</summary><form className="trade-search" onSubmit={apply}>
       <div className="trade-search-grid">
         <label>Watched ticker<select value={draft.ticker} onChange={(event) => edit("ticker", event.target.value)}><option value="">All watched tickers</option>{result?.watched_tickers.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}</select></label>

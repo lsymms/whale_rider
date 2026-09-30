@@ -28,6 +28,8 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .padded-card .action-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .trade-search { padding: 18px 20px; border-bottom: 1px solid #26364a; }
 .trade-filter-panel > summary { padding: 14px 20px; color: #9ce7d8; cursor: pointer; font-weight: 700; }
+.option-lookup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid #26364a; color: #96a6bc; font-size: 12px; }
+.option-lookup-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); width: 100%; max-height: 240px; overflow: auto; gap: 6px; }
 .field-help { color: #9ce7d8; cursor: help; }
 .trade-search-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .trade-search label, .trade-pagination label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #96a6bc; font-size: 12px; }
