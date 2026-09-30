@@ -66,7 +66,7 @@ class LocalApiService:
             items = body.get("data", body.get("result", []))
             for item in items if isinstance(items, list) else []:
                 if isinstance(item, dict) and item.get("symbol"):
-                    rows.append({"symbol": str(item["symbol"]).upper(), "name": str(item.get("name", "")), "sub_category": str(item.get("sub_category", item.get("category", "US_STOCK")))})
+                    rows.append({"symbol": str(item["symbol"]).upper(), "name": str(item.get("name", "")), "sub_category": str(item.get("sub_category", item.get("category", "US_STOCK"))), "status": str(item.get("status", ""))})
             cursor = body.get("pagination_key")
             if not cursor or cursor in seen: break
             seen.add(cursor)

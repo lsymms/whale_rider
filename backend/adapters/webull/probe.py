@@ -173,7 +173,10 @@ class WebullClient:
         ))
 
     def list_stock_instruments(self, pagination_key: str | None = None) -> HttpResponse:
-        params = {"category": "US_STOCK", "status": "OC"}
+        # Include OC (tradable), CO (close-only), and NT (non-tradable) rows so
+        # the picker can still resolve warrants such as GME-WS. The UI shows
+        # the provider status and validation remains the final authority.
+        params = {"category": "US_STOCK"}
         if pagination_key:
             params["pagination_key"] = pagination_key
         path = "/trading/instruments/stocks/profiles/list?" + urllib.parse.urlencode(params)
