@@ -19,8 +19,8 @@ def validate_settings(value):
     if not isinstance(value, dict) or set(value) - {"stock_symbols", "option_contracts", "option_chains"}:
         raise ValueError("settings must contain stock_symbols, option_contracts, and option_chains")
     def symbols(items):
-        if not isinstance(items, list) or not all(isinstance(s, str) and re.fullmatch(r"[A-Za-z][A-Za-z.-]{0,11}", s.strip()) for s in items):
-            raise ValueError("tickers must use letters, dots, or hyphens")
+        if not isinstance(items, list) or not all(isinstance(s, str) and re.fullmatch(r"[A-Za-z][A-Za-z.\- ]{0,11}", s.strip()) for s in items):
+            raise ValueError("tickers must use letters, dots, hyphens, or spaces")
         return list(dict.fromkeys(s.strip().upper() for s in items))
     stocks = symbols(value.get("stock_symbols", []))
     chains = symbols(value.get("option_chains", []))
