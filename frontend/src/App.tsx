@@ -404,8 +404,8 @@ function Settings() {
     return () => window.clearTimeout(timer);
   }, [symbols, contracts, allOptions, settingsLoaded]);
   function addTicker() {
-    const ticker = tickerLookup.trim().toUpperCase().replace(/\s+/g, "-");
-    if (!/^[A-Z][A-Z.-]{0,11}$/.test(ticker)) {
+    const ticker = tickerLookup.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.\- ]{0,11}$/.test(ticker)) {
       setMessage({ tone: "warn", text: "Enter a US ticker using letters, dots, or hyphens." });
       return;
     }

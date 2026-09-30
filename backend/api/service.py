@@ -163,9 +163,9 @@ class LocalApiService:
 
     def add_watched_ticker(self, ticker: str, include_option_chain: bool = False) -> dict[str, object]:
         """Add a stock to the panel's scope and the active feed, if running."""
-        symbol = re.sub(r"\s+", "-", ticker.strip().upper())
-        if not re.fullmatch(r"[A-Z][A-Z.-]{0,11}", symbol):
-            raise ValueError("ticker must use letters, dots, or hyphens")
+        symbol = ticker.strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z.\- ]{0,11}", symbol):
+            raise ValueError("ticker must use letters, dots, hyphens, or spaces")
         client = getattr(self._monitor, "client", None)
         validator = getattr(client, "validate_stock_symbol", None)
         if validator is not None:

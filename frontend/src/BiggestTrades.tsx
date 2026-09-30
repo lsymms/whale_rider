@@ -91,8 +91,8 @@ export function BiggestTrades() {
   function reset() { setDraft({ ...defaults }); setFilters({ ...defaults }); setPage(1); setFilterError(null); }
 
   async function addTicker(includeOptionChain = false) {
-    const symbol = tickerInput.trim().toUpperCase().replace(/\s+/g, "-");
-    if (!/^[A-Z][A-Z.-]{0,11}$/.test(symbol)) { setError("Enter a US ticker using letters, dots, or hyphens."); return; }
+    const symbol = tickerInput.trim().toUpperCase();
+    if (!/^[A-Z][A-Z.\- ]{0,11}$/.test(symbol)) { setError("Enter a US ticker using letters, dots, hyphens, or spaces."); return; }
     setAddingTicker(true);
     try {
       setTickerChoiceOpen(false);
