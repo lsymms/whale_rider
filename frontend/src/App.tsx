@@ -364,6 +364,11 @@ function Settings() {
   }
   useEffect(() => { if (!tickerLookup.trim()) { setInstrumentSuggestions([]); return; } const timer = window.setTimeout(() => { void localApi.searchInstruments(tickerLookup).then((value) => setInstrumentSuggestions(value.instruments)).catch(() => setInstrumentSuggestions([])); }, 250); return () => window.clearTimeout(timer); }, [tickerLookup]);
   async function refreshCatalog() { setCatalogBusy(true); try { const result = await localApi.refreshInstruments(); setMessage({ tone: "good", text: `Instrument catalog updated (${result.count} symbols).` }); } catch (error) { setMessage({ tone: "bad", text: errorText(error) }); } finally { setCatalogBusy(false); } }
+  function canonicalTicker(value: string) {
+    const entered = value.trim().toUpperCase();
+    const compact = entered.replace(/[\s-]/g, "");
+    return instrumentSuggestions.find((item) => item.symbol.replace(/[\s-]/g, "").toUpperCase() === compact)?.symbol ?? entered;
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -404,7 +409,7 @@ function Settings() {
     return () => window.clearTimeout(timer);
   }, [symbols, contracts, allOptions, settingsLoaded]);
   function addTicker() {
-    const ticker = tickerLookup.trim().toUpperCase();
+    const ticker = canonicalTicker(tickerLookup);
     if (!/^[A-Z][A-Z.\- ]{0,11}$/.test(ticker)) {
       setMessage({ tone: "warn", text: "Enter a US ticker using letters, dots, or hyphens." });
       return;
@@ -469,7 +474,7 @@ function Settings() {
       </article>
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" list="instrument-suggestions" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><datalist id="instrument-suggestions">{instrumentSuggestions.map((item) => <option key={item.symbol} value={item.symbol}>{item.name} ({item.sub_category}{item.status ? `, ${item.status}` : ""})</option>)}</datalist><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
+        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label><div className="ticker-lookup"><input id="ticker-lookup" className="text-input" list="instrument-suggestions" placeholder="Search or enter ticker, e.g. AAPL" value={tickerLookup} onChange={(event) => setTickerLookup(canonicalTicker(event.target.value))} onBlur={() => setTickerLookup(canonicalTicker(tickerLookup))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTicker(); } }} disabled={ingestionBusy || !settingsLoaded} /><datalist id="instrument-suggestions">{instrumentSuggestions.map((item) => <option key={item.symbol} value={item.symbol}>{item.name} ({item.sub_category}{item.status ? `, ${item.status}` : ""})</option>)}</datalist><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button></div>
         <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
         <p className="muted-copy">Enter an exact US ticker such as AAPL, or select a contract using the option-chain picker. Changes save automatically. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
         <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
