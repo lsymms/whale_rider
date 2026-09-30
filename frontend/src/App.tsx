@@ -334,6 +334,7 @@ function Settings() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [tickerLookup, setTickerLookup] = useState("");
   const [selectedTicker, setSelectedTicker] = useState<{ symbol: string; name: string } | null>(null);
+  const [selectingTickerOptions, setSelectingTickerOptions] = useState(false);
   const [tickerSearching, setTickerSearching] = useState(false);
   const [tickerSearchError, setTickerSearchError] = useState<string | null>(null);
   const [instrumentSuggestions, setInstrumentSuggestions] = useState<{ symbol: string; name: string; sub_category: string; status?: string }[]>([]);
@@ -436,20 +437,38 @@ function Settings() {
     setMessage({ tone: "good", text: `Saving ${ticker} to the watchlist...` });
   }
 
+  function addTickerAndOptions() {
+    if (!selectedTicker) return;
+    const ticker = selectedTicker.symbol;
+    if (!watchlist.includes(ticker)) setSymbols((current) => [...new Set([...current.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), ticker])].join(", "));
+    setAllOptions((items) => [...new Set([...items, ticker])]);
+    setTickerLookup("");
+    setSelectedTicker(null);
+    setMessage({ tone: "good", text: `Saving ${ticker} and all options to the watchlist...` });
+  }
+
+  async function selectTickerOptions() {
+    if (!selectedTicker) return;
+    const ticker = selectedTicker.symbol;
+    setChainUnderlying(ticker);
+    setSelectingTickerOptions(true);
+    await loadChain(ticker);
+  }
+
   function removeTicker(ticker: string) {
     setSymbols(watchlist.filter((item) => item !== ticker).join(", "));
   }
 
-  async function loadChain() {
+  async function loadChain(underlying = chainUnderlying) {
     setChainBusy(true);
     try {
-      const result = await localApi.optionExpirations(chainUnderlying.trim().toUpperCase());
+      const result = await localApi.optionExpirations(underlying.trim().toUpperCase());
       setExpirations(result.expirations);
       setContractsByExpiry({});
       setExpandedExpirations(new Set());
       setMessage({ tone: "good", text: `${result.expirations.length} listed expiration dates loaded for ${result.underlying}.` });
     } catch (error) { setExpirations([]); setContractsByExpiry({}); setExpandedExpirations(new Set()); setMessage({ tone: "bad", text: errorText(error) }); }
-    finally { setChainBusy(false); }
+    finally { setChainBusy(false); setSelectingTickerOptions(false); }
   }
 
   async function toggleExpiration(expiry: string) {
@@ -487,10 +506,11 @@ function Settings() {
       </article>
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <div className="ticker-picker-block"><label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label>
+        <h2>Stock and options watchlist</h2>
+        <div className="ticker-picker-block"><label className="field-label" htmlFor="ticker-lookup">Select symbol for stock or options</label>
         <div className="ticker-lookup">
           {selectedTicker ? <span className="watchlist-chip" aria-label="Selected ticker"><strong>{selectedTicker.symbol}</strong> {selectedTicker.name}<button type="button" aria-label="Clear selected ticker" disabled={ingestionBusy} onClick={() => { setSelectedTicker(null); setTickerLookup(""); }}>×</button></span> : <input id="ticker-lookup" className="text-input" placeholder="Search catalog by symbol or name" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} aria-describedby="ticker-selection-help" disabled={ingestionBusy || !settingsLoaded} />}
-          <button className="quiet" type="button" onClick={addTicker} disabled={!selectedTicker || ingestionBusy || !settingsLoaded}>Add ticker</button>
+          {selectedTicker && <><button className="quiet" type="button" onClick={addTicker} disabled={ingestionBusy || !settingsLoaded}>Add ticker</button><button className="quiet" type="button" onClick={addTickerAndOptions} disabled={ingestionBusy || !settingsLoaded}>Add ticker and all options</button><button className="quiet" type="button" onClick={() => void selectTickerOptions()} disabled={ingestionBusy || selectingTickerOptions || !settingsLoaded}>{selectingTickerOptions ? "Loading options..." : "Select options"}</button></>}
         </div>
         <p id="ticker-selection-help" className="muted-copy">Select a catalog result to add its exact symbol. Spaces are preserved, including GME WS.</p>
         {!selectedTicker && tickerLookup.trim() && <div className="catalog-results" aria-label="Ticker search results" aria-busy={tickerSearching}>

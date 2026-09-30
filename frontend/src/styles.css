@@ -19,9 +19,10 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .ticker-help p, .ticker-help span { display: block; margin: 7px 0; line-height: 1.5; }
 .ticker-label { cursor: help; }
 .ticker-picker-block { position: relative; }
-.catalog-results { position: absolute; z-index: 30; top: 78px; left: 0; right: 0; max-height: 260px; overflow-y: auto; margin: 0; border: 1px solid #345a63; border-radius: 8px; background: #102332; box-shadow: 0 14px 30px #0009; }
-.catalog-result { display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 12px; text-align: left; background: #102332; color: #d9e3f1; border: 0; border-bottom: 1px solid #345a63; }
+.catalog-results { position: absolute; z-index: 30; top: 78px; left: 0; right: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; margin: 0; border: 1px solid #345a63; border-radius: 8px; background: #102332; box-shadow: 0 14px 30px #0009; }
+.catalog-result { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 10px; text-align: left; background: #17323d; color: #d9e3f1; border: 1px solid #37616a; border-radius: 999px; font-size: 12px; }
 .catalog-result:hover, .catalog-result:focus-visible { background: #173b42; outline: 2px solid #86e2c8; outline-offset: -2px; }
+.chain-contract::after { content: "+"; margin-left: auto; color: #86e2c8; font-size: 16px; font-weight: 800; }
 .ticker-label span { color: #9ce7d8; }
 .trade-watchlist-panel > summary { padding: 14px 20px; color: #9ce7d8; cursor: pointer; font-weight: 700; border-bottom: 1px solid #26364a; }
 .overview-watchlist { display: flex; gap: 12px; flex-wrap: wrap; padding: 10px 20px 14px; color: #91a4ba; font-size: 12px; border-bottom: 1px solid #26364a; }
