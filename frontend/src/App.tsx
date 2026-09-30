@@ -483,7 +483,7 @@ function Settings() {
       </article>
       <article className="card padded-card">
         <div className="card-header"><div><h2>Live market monitoring</h2><p>Save watched stocks, specific contracts, or entire option chains. The backend collects automatically, including while this page is closed.</p></div><Badge tone={ingestion?.state === "running" ? "good" : ingestion?.state === "stopped" ? "warn" : "neutral"}>{ingestion?.state ?? "unknown"}</Badge></div>
-        <label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label>
+        <div className="ticker-picker-block"><label className="field-label" htmlFor="ticker-lookup">Ticker lookup</label>
         <div className="ticker-lookup">
           {selectedTicker ? <span className="watchlist-chip" aria-label="Selected ticker"><strong>{selectedTicker.symbol}</strong> {selectedTicker.name}<button type="button" aria-label="Clear selected ticker" disabled={ingestionBusy} onClick={() => { setSelectedTicker(null); setTickerLookup(""); }}>×</button></span> : <input id="ticker-lookup" className="text-input" placeholder="Search catalog by symbol or name" value={tickerLookup} onChange={(event) => setTickerLookup(event.target.value)} aria-describedby="ticker-selection-help" disabled={ingestionBusy || !settingsLoaded} />}
           <button className="quiet" type="button" onClick={addTicker} disabled={!selectedTicker || ingestionBusy || !settingsLoaded}>Add ticker</button>
@@ -491,7 +491,7 @@ function Settings() {
         <p id="ticker-selection-help" className="muted-copy">Select a catalog result to add its exact symbol. Spaces are preserved, including GME WS.</p>
         {!selectedTicker && tickerLookup.trim() && <div className="catalog-results" aria-label="Ticker search results" aria-busy={tickerSearching}>
           {tickerSearching ? <p role="status">Searching catalog...</p> : tickerSearchError ? <p role="alert">{tickerSearchError}</p> : instrumentSuggestions.length ? instrumentSuggestions.map((item) => <button type="button" className="catalog-result" key={item.symbol} disabled={ingestionBusy || !settingsLoaded} onClick={() => { setSelectedTicker(item); setInstrumentSuggestions([]); }}><strong>{item.symbol}</strong><span>{item.name} ({item.sub_category}{item.status ? `, ${item.status}` : ""})</span></button>) : <p role="status">No catalog matches. Try another symbol or company name.</p>}
-        </div>}
+        </div>}</div>
         <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
         <p className="muted-copy">Enter an exact US ticker such as AAPL, or select a contract using the option-chain picker. Changes save automatically. Provider validation occurs after saving; unknown symbols surface in connection health.</p>
         <div className="watchlist-chips" aria-label="Stock watchlist">{watchlist.map((ticker) => <span className="watchlist-chip" key={ticker}>{ticker}<button type="button" aria-label={`Remove ${ticker} from watchlist`} onClick={() => removeTicker(ticker)} disabled={ingestionBusy || !settingsLoaded}>×</button></span>)}</div>
