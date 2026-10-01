@@ -577,6 +577,7 @@ export function App() {
   const [suggestions, setSuggestions] = useState<SuggestionsResponse | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem("whale-rider.notifications-enabled") !== "false");
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 10000); return () => window.clearTimeout(timer); }, [notice]);
 
   useEffect(() => { void loadLocalApiStatus().then(setApi); }, []);
@@ -585,7 +586,8 @@ export function App() {
   const connections = live ? api.connections : api?.mode === "fallback" ? [{ name: "Local service", detail: api.reason, state: "unavailable" as const }] : [{ name: "Local service", detail: "Connecting to loopback API", state: "degraded" as const }];
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={setNotice} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={setNotice} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={setNotice} /> : page === "History" ? <History items={history} /> : <Settings />;
+  const notify = (value: Notice) => { if (notificationsEnabled) setNotice(value); };
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings />;
 
   return (
     <div className="app-shell">
@@ -597,7 +599,7 @@ export function App() {
       </aside>
       <div className="content">
         <header className="topbar"><div><span className="account-mark">P</span> Personal workspace <span className="subtle-text">/ {accountId}</span></div><div><Badge tone={live ? "good" : "warn"}>{mode}</Badge><span className="clock">{new Date().toLocaleTimeString()}</span></div></header>
-        <main>{notice && <div className={`banner banner-${notice.tone}`} role="status">{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss message">x</button></div>}{view}</main>
+        <main><label className="notification-switch"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => { setNotificationsEnabled(event.target.checked); localStorage.setItem("whale-rider.notifications-enabled", String(event.target.checked)); }} /> Notifications</label><button className="quiet notification-test" type="button" onClick={() => setNotice({ tone: "good", text: "Notification test succeeded." })} disabled={!notificationsEnabled}>Test notification</button>{notice && <div className={`banner banner-${notice.tone}`} role="status">{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss message">x</button></div>}{view}</main>
         <footer className="app-footer">WHALE RIDER <span>Local MVP - manual trading only</span></footer>
       </div>
     </div>
