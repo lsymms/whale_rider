@@ -156,17 +156,21 @@ export interface AlertRuleView { rule_id: string; revision: number; state: strin
 
 async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const payload: unknown = await response.json();
+  const raw = await response.text();
+  let payload: unknown = null;
+  try { payload = raw ? JSON.parse(raw) : null; } catch { payload = raw; }
   if (!response.ok) {
-    const message = payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : `HTTP ${response.status}`;
+    const message = payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : typeof payload === "string" && payload ? payload : `HTTP ${response.status}`;
     throw new Error(message);
   }
   return payload as T;
 }
 async function reviseRule<T>(ruleId: string, revision: number, body: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}/rules/${encodeURIComponent(ruleId)}`, { method: "PATCH", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", "If-Match": String(revision) }, body: JSON.stringify(body) });
-  const payload: unknown = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error(payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : `HTTP ${response.status}`);
+  const raw = response.status === 204 ? "" : await response.text();
+  let payload: unknown = null;
+  try { payload = raw ? JSON.parse(raw) : null; } catch { payload = raw; }
+  if (!response.ok) throw new Error(payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : typeof payload === "string" && payload ? payload : `HTTP ${response.status}`);
   return payload as T;
 }
 
