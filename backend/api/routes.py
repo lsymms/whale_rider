@@ -94,6 +94,15 @@ async def probe_capabilities(request: Request) -> dict[str, object]:
     except ValueError as error:
         raise failure(error) from error
 
+@router.post("/rules/{rule_id}/resume")
+async def resume_rule(rule_id: str, request: Request) -> dict[str, object]:
+    try:
+        return rule_view(rules(request).resume(rule_id))
+    except RuleNotFound as error:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "rule not found"}) from error
+    except RuleConflict as error:
+        raise failure(error) from error
+
 @router.delete("/rules/{rule_id}", status_code=204)
 async def delete_rule(rule_id: str, request: Request) -> None:
     try:

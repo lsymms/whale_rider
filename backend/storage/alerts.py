@@ -97,6 +97,15 @@ class RuleStore:
             raise RuleNotFound(rule_id)
         return self.get(rule_id)
 
+    def resume(self, rule_id: str) -> StoredRule:
+        with self._database.connect() as connection:
+            result = connection.execute("UPDATE alert_rules SET state='active', paused_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE rule_id=? AND state='paused'", (rule_id,))
+        if result.rowcount != 1:
+            if self._exists(rule_id):
+                raise RuleConflict("rule is not paused")
+            raise RuleNotFound(rule_id)
+        return self.get(rule_id)
+
     def archive(self, rule_id: str) -> StoredRule:
         with self._database.connect() as connection:
             result = connection.execute("UPDATE alert_rules SET state='archived', paused_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE rule_id=?", (rule_id,))
