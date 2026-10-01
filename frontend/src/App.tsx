@@ -15,15 +15,16 @@ import {
   type PositionSnapshot,
   type SuggestionsResponse,
   type AlertRuleView,
+  type NotificationHistoryItem,
 } from "./api";
 import { capabilityRows } from "./capabilityView";
 import { feedRows, ingestionRows } from "./ingestionView";
 import { mockDashboard, type ConnectionStatus, type FlowEvent } from "./mock";
 
-type Page = "Overview" | "Alert rules" | "Positions" | "Suggestions" | "History" | "Settings";
+type Page = "Overview" | "Alert rules" | "Alert log" | "Positions" | "Suggestions" | "History" | "Settings";
 type Notice = { tone: "good" | "warn" | "bad"; text: string } | null;
 
-const pages: Page[] = ["Overview", "Alert rules", "Positions", "Suggestions", "History", "Settings"];
+const pages: Page[] = ["Overview", "Alert rules", "Alert log", "Positions", "Suggestions", "History", "Settings"];
 const accountId = "demo";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The local API request failed.";
 
@@ -188,6 +189,13 @@ function LegacyRules({ record, setNotice }: { record: (text: string) => void; se
       <article className="card padded-card"><div className="card-header"><div><h2>Saved rules</h2><p>{loading ? "Loading rules..." : `${rules.length} configured rule${rules.length === 1 ? "" : "s"}.`}</p></div><button className="quiet" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>{!loading && !rules.length && <p className="empty-flow">No rules saved yet.</p>}{rules.map((item) => <div className="health-row" key={item.rule_id}><div><strong>{item.rule_id}</strong><span>{String(item.rule.template)} · {String(item.rule.asset_type)} · {(item.rule.universe as string[] | undefined)?.join(", ") || "all watched instruments"} · size ≥ {String(item.rule.minimum_quantity)} · notional ≥ ${String(item.rule.minimum_notional)}</span></div><div className="action-row"><Badge tone={item.state === "active" ? "good" : item.state === "paused" ? "warn" : "neutral"}>{item.state}</Badge>{item.state === "active" && <button className="quiet" type="button" onClick={() => void changeRule(item, "pause")}>Pause</button>}{item.state !== "archived" && <button className="quiet" type="button" onClick={() => void changeRule(item, "archive")}>Archive</button>}</div></div>)}</article>
     </section>
   );
+}
+
+function AlertLog() {
+  const [items, setItems] = useState<NotificationHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => { void localApi.notificationHistory().then(setItems).finally(() => setLoading(false)); }, []);
+  return <section><div className="page-heading compact"><div><p className="eyebrow">DELIVERY HISTORY</p><h1>Alert log</h1><p className="lede">Triggered alerts and Telegram delivery attempts.</p></div></div><article className="card padded-card">{loading ? <p className="muted-copy">Loading alert history...</p> : !items.length ? <p className="empty-flow">No alerts have fired yet.</p> : items.map((item) => <div className="health-row" key={item.notification_id}><div><strong>{item.kind.toUpperCase()} · {new Date(item.created_at).toLocaleString()}</strong><span>{item.text}</span>{item.last_error && <span className="alert-error">{item.last_error}</span>}</div><Badge tone={item.state === "sent" ? "good" : item.state === "dead" ? "bad" : "warn"}>{item.state}</Badge></div>)}</article></section>;
 }
 
 function Rules({ record, setNotice }: { record: (text: string) => void; setNotice: (value: Notice) => void }) {
@@ -588,7 +596,7 @@ export function App() {
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
   const notify = (value: Notice) => { if (notificationsEnabled) pushNotice(value); };
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={(value) => { setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Alert log" ? <AlertLog /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={(value) => { setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
 
   return (
     <div className="app-shell">

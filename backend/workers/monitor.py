@@ -6,6 +6,10 @@ from threading import Event, RLock, Thread
 import time
 
 from backend.adapters.webull.contracts import _contract_items, _choice
+from backend.adapters.webull.market import normalize_webull_tick
+from backend.domain.market import SourceMode
+from backend.storage import RuleStore, SqliteOutbox
+from backend.workers.alert_evaluation import PersistentAlertWorker
 
 
 def tick_items(body):
@@ -32,6 +36,7 @@ class BackendMonitor:
         self._started = None
         self._feeds = {asset: {"state": "unavailable", "last_event_at": None, "last_attempt_at": None} for asset in ("stock", "options")}
         self._history = {}
+        self._alert_worker = PersistentAlertWorker(RuleStore(store.database), SqliteOutbox(store.database))
 
     def start(self):
         if self.client is None:
@@ -149,6 +154,13 @@ class BackendMonitor:
                     if response.status != 200:
                         raise OSError(f"HTTP {response.status}")
                     ticks = tick_items(response.body)
+                    now = datetime.now(UTC)
+                    for tick in ticks:
+                        try:
+                            event = normalize_webull_tick(tick, asset_type=asset, received_at=now, source_mode=SourceMode.POLLED, instrument_id=identifier, underlying=item["underlying"])
+                            self._alert_worker.process_event(event, now=now)
+                        except (KeyError, TypeError, ValueError):
+                            continue
                     envelope = {k: v for k, v in response.body.items() if k not in {"ticks", "items", "data", "result"}} if isinstance(response.body, dict) else {}
                     added = self.store.ingest(asset, identifier, item["underlying"], ticks, metadata=item.get("metadata"), feed_metadata=envelope, source=source)
                     coverage = {"state": "available_window", "received_ticks": len(ticks), "appended_ticks": added,

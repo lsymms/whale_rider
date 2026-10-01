@@ -14,7 +14,7 @@ from backend.storage.trade_query import TradeQuery
 
 from backend.domain.alerts.engine import AlertEngine, AlertRule, MarketEvent, RuleTemplate
 from backend.domain.positions import VersionConflict
-from backend.storage import RuleConflict, RuleNotFound, RuleStore
+from backend.storage import RuleConflict, RuleNotFound, RuleStore, SqliteOutbox
 
 from .service import LocalApiService, decimal_text, parse_datetime, required_text, utc_now
 
@@ -37,6 +37,11 @@ async def test_notification() -> dict[str, object]:
     if not payload.get("ok"):
         raise HTTPException(status_code=502, detail={"code": "telegram_delivery_failed", "message": "Telegram rejected the test message."})
     return {"delivered": True, "message_id": payload.get("result", {}).get("message_id")}
+
+@router.get("/notifications/history")
+async def notification_history(request: Request) -> list[dict[str, object]]:
+    items = SqliteOutbox(request.app.state.database).history()
+    return [{"notification_id": item.notification_id, "kind": item.kind.value, "destination_id": item.destination_id, "text": item.text, "created_at": item.created_at.isoformat(), "state": item.state.value, "attempts": item.attempts, "external_message_id": item.external_message_id, "last_error": item.last_error} for item in items]
 
 
 def service(request: Request) -> LocalApiService:

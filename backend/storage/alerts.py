@@ -151,6 +151,11 @@ class SqliteOutbox:
             raise KeyError(notification_id)
         return self._decode(row)
 
+    def history(self, limit: int = 100) -> list[Notification]:
+        with self._database.connect() as connection:
+            rows = connection.execute("SELECT * FROM notification_outbox ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 500)),)).fetchall()
+        return [self._decode(row) for row in rows]
+
     def lease_next(self, now: datetime, lease_for: timedelta = timedelta(seconds=30)) -> Notification | None:
         now_value = _time(now)
         with self._database.connect() as connection:
