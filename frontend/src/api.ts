@@ -179,7 +179,7 @@ export const localApi = {
   listRules: () => requestJson<AlertRuleView[]>("/rules", "GET"),
   createRule: (body: object) => requestJson<AlertRuleView>("/rules", "POST", body),
   reviseRule: (ruleId: string, revision: number, body: object) => reviseRule<AlertRuleView>(ruleId, revision, body),
-  pauseRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/pause`, "POST", {}),
+  pauseRule: (ruleId: string, until?: string | null) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/pause`, "POST", until === undefined ? {} : { until }),
   archiveRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/archive`, "POST"),
   createImport: (body: object) => requestJson<ImportDraft>("/imports", "POST", body),
   updateImport: (id: string, body: object) => requestJson<ImportDraft>(`/imports/${encodeURIComponent(id)}/rows`, "PATCH", body),
