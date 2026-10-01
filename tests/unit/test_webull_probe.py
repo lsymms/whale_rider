@@ -62,7 +62,7 @@ def test_probe_distinguishes_data_entitlement_and_redacts_payloads() -> None:
     body = report.redacted_dict()
     assert paths == [
         "/openapi/account/list",
-        "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=false&overnight_required=false",
+        "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=true&overnight_required=false",
         "/market-data/options/snapshots/list?symbols=NVDA280121C00340000&category=US_OPTION",
     ]
     assert body["capabilities"]["account_read"]["state"] == "verified"

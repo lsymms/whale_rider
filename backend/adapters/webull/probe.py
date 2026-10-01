@@ -169,7 +169,7 @@ class WebullClient:
         """Resolve a stock, ETF, warrant, unit, or right before watching it."""
         encoded = urllib.parse.quote(symbol.strip().upper(), safe="")
         return self._transport(self._signed_request(
-            f"/market-data/stocks/snapshots/list?symbols={encoded}&category=US_STOCK&extend_hour_required=false&overnight_required=false", version="v3"
+            f"/market-data/stocks/snapshots/list?symbols={encoded}&category=US_STOCK&extend_hour_required=true&overnight_required=false", version="v3"
         ))
 
     def list_stock_instruments(self, pagination_key: str | None = None) -> HttpResponse:
@@ -281,7 +281,7 @@ class CapabilityProbe:
             capabilities["option_snapshot"] = Capability("unknown", None, "AUTHENTICATION_REQUIRED", None)
         else:
             capabilities["stock_snapshot"] = self._request(
-                "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=false&overnight_required=false"
+                "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=true&overnight_required=false"
             )
             capabilities["option_snapshot"] = self._request(
                 f"/market-data/options/snapshots/list?symbols={urllib.parse.quote(requested_symbol, safe='')}&category=US_OPTION"

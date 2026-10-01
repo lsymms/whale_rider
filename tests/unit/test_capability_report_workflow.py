@@ -29,7 +29,7 @@ def test_default_workflow_only_runs_read_probe_and_never_uses_telegram() -> None
     result = CapabilityReportWorkflow(probe(calls), telegram, test_destination_id="test-chat").run()
     assert calls == [
             "/openapi/account/list",
-        "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=false&overnight_required=false",
+        "/market-data/stocks/snapshots/list?symbols=AAPL&category=US_STOCK&extend_hour_required=true&overnight_required=false",
         "/market-data/options/snapshots/list?symbols=NVDA280121C00340000&category=US_OPTION",
     ]
     assert result.telegram_test_state == "not_requested"
