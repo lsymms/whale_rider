@@ -163,6 +163,12 @@ async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "
   }
   return payload as T;
 }
+async function reviseRule<T>(ruleId: string, revision: number, body: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
+  const response = await fetcher(`${base}/rules/${encodeURIComponent(ruleId)}`, { method: "PATCH", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", "If-Match": String(revision) }, body: JSON.stringify(body) });
+  const payload: unknown = await response.json();
+  if (!response.ok) throw new Error(payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : `HTTP ${response.status}`);
+  return payload as T;
+}
 
 export const localApi = {
   queryTrades: (filters: TradeFilters, fetcher: FetchLike = fetch, base = localApiBase()) => requestJson<BiggestTradesResponse>(`/market/biggest-trades${tradeQueryString(filters)}`, "GET", undefined, fetcher, base),
@@ -172,6 +178,7 @@ export const localApi = {
   simulateRule: (body: object) => requestJson<RuleDryRun>("/rules/simulate", "POST", body),
   listRules: () => requestJson<AlertRuleView[]>("/rules", "GET"),
   createRule: (body: object) => requestJson<AlertRuleView>("/rules", "POST", body),
+  reviseRule: (ruleId: string, revision: number, body: object) => reviseRule<AlertRuleView>(ruleId, revision, body),
   pauseRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/pause`, "POST", {}),
   archiveRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/archive`, "POST"),
   createImport: (body: object) => requestJson<ImportDraft>("/imports", "POST", body),
