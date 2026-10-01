@@ -160,17 +160,23 @@ async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "
   let payload: unknown = null;
   try { payload = raw ? JSON.parse(raw) : null; } catch { payload = raw; }
   if (!response.ok) {
-    const message = payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : typeof payload === "string" && payload ? payload : `HTTP ${response.status}`;
+    const message = apiErrorMessage(payload, response.status);
     throw new Error(message);
   }
   return payload as T;
+}
+function apiErrorMessage(payload: unknown, status: number): string {
+  const detail = payload && typeof payload === "object" && "detail" in payload ? (payload as { detail: unknown }).detail : payload;
+  if (detail && typeof detail === "object" && "message" in detail) return String((detail as { message: unknown }).message);
+  if (typeof detail === "string" && detail) return detail;
+  return `HTTP ${status}`;
 }
 async function reviseRule<T>(ruleId: string, revision: number, body: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}/rules/${encodeURIComponent(ruleId)}`, { method: "PATCH", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", "If-Match": String(revision) }, body: JSON.stringify(body) });
   const raw = response.status === 204 ? "" : await response.text();
   let payload: unknown = null;
   try { payload = raw ? JSON.parse(raw) : null; } catch { payload = raw; }
-  if (!response.ok) throw new Error(payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : typeof payload === "string" && payload ? payload : `HTTP ${response.status}`);
+  if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
   return payload as T;
 }
 
