@@ -342,7 +342,7 @@ function History({ items }: { items: string[] }) {
   return <section><div className="page-heading compact"><div><p className="eyebrow">LOCAL ACTIVITY</p><h1>History</h1><p className="lede">This browser session records API actions. A persisted history endpoint is not available yet.</p></div><Badge tone="warn">SESSION ONLY</Badge></div><article className="card padded-card"><ol className="history-list">{items.length ? items.map((item, index) => <li key={`${item}-${index}`}>{item}</li>) : <li>No browser actions recorded.</li>}</ol></article></section>;
 }
 
-function Settings() {
+function Settings({ notificationsEnabled, setNotificationsEnabled, testNotification }: { notificationsEnabled: boolean; setNotificationsEnabled: (value: boolean) => void; testNotification: () => void }) {
   const [running, setRunning] = useState(false);
   const [probe, setProbe] = useState<CapabilityProbeReport | null>(null);
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
@@ -564,6 +564,7 @@ function Settings() {
         <p className="muted-copy">Last updated: {catalogUpdatedAt ? new Date(catalogUpdatedAt).toLocaleString() : "Not loaded yet"}</p>
         <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
       </article>
+      <article className="card padded-card"><h2>Notifications</h2><p>Control floating in-app notifications. They dismiss automatically after 10 seconds, or use the close button.</p><div className="action-row"><label className="notification-setting"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => setNotificationsEnabled(event.target.checked)} /> Enable notifications</label><button className="quiet" type="button" onClick={testNotification} disabled={!notificationsEnabled}>Test notification</button></div></article>
       <article className="card padded-card"><h2>Manual trading policy</h2><p>Whale Rider does not submit, preview, cancel, or modify broker orders.</p></article>
     </section>
   );
@@ -587,7 +588,7 @@ export function App() {
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
   const notify = (value: Notice) => { if (notificationsEnabled) setNotice(value); };
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings />;
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={(value) => { setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); }} testNotification={() => setNotice({ tone: "good", text: "Notification test succeeded." })} />;
 
   return (
     <div className="app-shell">
@@ -599,7 +600,7 @@ export function App() {
       </aside>
       <div className="content">
         <header className="topbar"><div><span className="account-mark">P</span> Personal workspace <span className="subtle-text">/ {accountId}</span></div><div><Badge tone={live ? "good" : "warn"}>{mode}</Badge><span className="clock">{new Date().toLocaleTimeString()}</span></div></header>
-        <main><label className="notification-switch"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => { setNotificationsEnabled(event.target.checked); localStorage.setItem("whale-rider.notifications-enabled", String(event.target.checked)); }} /> Notifications</label><button className="quiet notification-test" type="button" onClick={() => setNotice({ tone: "good", text: "Notification test succeeded." })} disabled={!notificationsEnabled}>Test notification</button>{notice && <div className={`banner banner-${notice.tone}`} role="status">{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss message">x</button></div>}{view}</main>
+        <main>{notice && <div className={`banner banner-${notice.tone}`} role="status">{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss message">x</button></div>}{view}</main>
         <footer className="app-footer">WHALE RIDER <span>Local MVP - manual trading only</span></footer>
       </div>
     </div>
