@@ -342,7 +342,7 @@ function History({ items }: { items: string[] }) {
   return <section><div className="page-heading compact"><div><p className="eyebrow">LOCAL ACTIVITY</p><h1>History</h1><p className="lede">This browser session records API actions. A persisted history endpoint is not available yet.</p></div><Badge tone="warn">SESSION ONLY</Badge></div><article className="card padded-card"><ol className="history-list">{items.length ? items.map((item, index) => <li key={`${item}-${index}`}>{item}</li>) : <li>No browser actions recorded.</li>}</ol></article></section>;
 }
 
-function Settings({ notificationsEnabled, setNotificationsEnabled, testNotification }: { notificationsEnabled: boolean; setNotificationsEnabled: (value: boolean) => void; testNotification: () => void }) {
+function Settings({ notificationsEnabled, setNotificationsEnabled, testNotification }: { notificationsEnabled: boolean; setNotificationsEnabled: (value: boolean) => void; testNotification: () => void | Promise<void> }) {
   const [running, setRunning] = useState(false);
   const [probe, setProbe] = useState<CapabilityProbeReport | null>(null);
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
@@ -588,7 +588,7 @@ export function App() {
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
   const notify = (value: Notice) => { if (notificationsEnabled) pushNotice(value); };
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={(value) => { setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); }} testNotification={() => pushNotice({ tone: "good", text: "Notification test succeeded." })} />;
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={(value) => { setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
 
   return (
     <div className="app-shell">

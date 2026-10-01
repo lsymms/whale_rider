@@ -186,6 +186,7 @@ export const localApi = {
   watchSettings: () => requestJson<WatchSettings>("/settings/watchlist", "GET"),
   saveWatchSettings: (body: WatchSettings) => requestJson<WatchSettings>("/settings/watchlist", "PUT", body),
   simulateRule: (body: object) => requestJson<RuleDryRun>("/rules/simulate", "POST", body),
+  testNotification: () => requestJson<{ delivered: boolean; message_id?: number }>("/notifications/test", "POST", {}),
   listRules: () => requestJson<AlertRuleView[]>("/rules", "GET"),
   createRule: (body: object) => requestJson<AlertRuleView>("/rules", "POST", body),
   reviseRule: (ruleId: string, revision: number, body: object) => reviseRule<AlertRuleView>(ruleId, revision, body),

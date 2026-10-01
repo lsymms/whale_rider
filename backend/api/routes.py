@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from decimal import Decimal
+import json
+import os
+import urllib.parse
+import urllib.request
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -16,6 +20,23 @@ from .service import LocalApiService, decimal_text, parse_datetime, required_tex
 
 
 router = APIRouter(prefix="/api/v1")
+
+@router.post("/notifications/test")
+async def test_notification() -> dict[str, object]:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        raise HTTPException(status_code=503, detail={"code": "telegram_not_configured", "message": "Telegram bot token and chat ID are not configured."})
+    body = urllib.parse.urlencode({"chat_id": chat_id, "text": "Whale Rider test notification delivered."}).encode()
+    request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception as error:
+        raise HTTPException(status_code=502, detail={"code": "telegram_delivery_failed", "message": str(error)}) from error
+    if not payload.get("ok"):
+        raise HTTPException(status_code=502, detail={"code": "telegram_delivery_failed", "message": "Telegram rejected the test message."})
+    return {"delivered": True, "message_id": payload.get("result", {}).get("message_id")}
 
 
 def service(request: Request) -> LocalApiService:
