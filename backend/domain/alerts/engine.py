@@ -131,7 +131,7 @@ class AlertEngine:
             return self._outcome(OutcomeCode.NOT_EXECUTION, rule, event)
         if event.asset_type != rule.asset_type:
             return self._outcome(OutcomeCode.WRONG_ASSET, rule, event)
-        if rule.universe and event.instrument_id not in rule.universe:
+        if rule.universe and event.instrument_id not in rule.universe and event.underlying not in rule.universe:
             return self._outcome(OutcomeCode.OUTSIDE_UNIVERSE, rule, event)
         if event.identity_reliable and event.event_id in self._seen_reliable_ids:
             return self._outcome(OutcomeCode.DUPLICATE, rule, event)

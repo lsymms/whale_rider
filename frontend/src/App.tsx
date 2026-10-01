@@ -14,6 +14,7 @@ import {
   type OptionContractInput,
   type PositionSnapshot,
   type SuggestionsResponse,
+  type AlertRuleView,
 } from "./api";
 import { capabilityRows } from "./capabilityView";
 import { feedRows, ingestionRows } from "./ingestionView";
@@ -159,35 +160,28 @@ function Overview({ setPage, live, connections }: { setPage: (page: Page) => voi
 }
 
 function Rules({ record, setNotice }: { record: (text: string) => void; setNotice: (value: Notice) => void }) {
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-
-  async function dryRun() {
-    setRunning(true);
+  const [rules, setRules] = useState<AlertRuleView[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ rule_id: "", template: "A01", asset_type: "option", universe: "GME", minimum_quantity: "4980", minimum_notional: "1", rolling_window_seconds: "60" });
+  const load = async () => { setLoading(true); try { setRules(await localApi.listRules()); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setLoading(false); } };
+  useEffect(() => { void load(); }, []);
+  const edit = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  async function createRule(event: React.FormEvent) {
+    event.preventDefault(); setSaving(true);
     try {
-      const outcome = await localApi.simulateRule({
-        rule: { rule_id: "browser-stock-large", template: "A01", asset_type: "stock", universe: ["NVDA"], minimum_quantity: "10000", minimum_notional: "1000000" },
-        event: { event_id: `browser-${Date.now()}`, instrument_id: "NVDA", underlying: "NVDA", asset_type: "stock", event_type: "execution", event_time: "2026-09-14T14:30:00Z", quantity: "10000", price: "100", identity_reliable: true },
-      });
-      setResult(`${outcome.code} - ${outcome.notional ?? "notional unavailable"}`);
-      record(`Rule dry run: ${outcome.code}`);
-      setNotice({ tone: "good", text: "Dry run completed locally. No notification was sent." });
-    } catch (error) {
-      setNotice({ tone: "bad", text: errorText(error) });
-    } finally {
-      setRunning(false);
-    }
+      const payload = { rule_id: form.rule_id.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-"), template: form.template, asset_type: form.asset_type, universe: form.universe.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean), minimum_quantity: form.minimum_quantity || "1", minimum_notional: form.minimum_notional || "1", rolling_window_seconds: form.rolling_window_seconds || "60", destination_id: "local", expires_after_seconds: "60" };
+      if (!payload.rule_id) throw new Error("Enter a rule name.");
+      await localApi.createRule(payload); await load(); setForm((current) => ({ ...current, rule_id: "" })); setNotice({ tone: "good", text: "Alert rule saved and active." }); record(`Created alert rule ${payload.rule_id}`);
+    } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setSaving(false); }
   }
+  async function changeRule(rule: AlertRuleView, action: "pause" | "archive") { try { await (action === "pause" ? localApi.pauseRule(rule.rule_id) : localApi.archiveRule(rule.rule_id)); await load(); setNotice({ tone: "good", text: `Rule ${action === "pause" ? "paused" : "archived"}.` }); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } }
 
   return (
     <section>
-      <div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">The local API currently supports deterministic dry-run evaluation only.</p></div><Badge tone="warn">NO DELIVERY</Badge></div>
-      <article className="card padded-card">
-        <h2>Large stock print</h2>
-        <p>NVDA execution - &gt;=10,000 shares and &gt;=$1,000,000 notional.</p>
-        <div className="action-row"><button className="primary" disabled={running} onClick={() => void dryRun()}>{running ? "Running..." : "Run dry simulation"}</button>{result && <Badge tone="good">{result}</Badge>}</div>
-        <p className="muted-copy">No rule is saved, and no Telegram message is sent.</p>
-      </article>
+      <div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">Create and manage durable threshold rules for executions and one-minute aggregates. Rules remain read-only and do not place orders.</p></div><Badge tone="warn">NO DELIVERY</Badge></div>
+      <article className="card padded-card"><h2>New rule</h2><form className="rule-form" onSubmit={createRule}><label>Name<input value={form.rule_id} placeholder="gme-option-size" onChange={(event) => edit("rule_id", event.target.value)} /></label><label>Rule type<select value={form.template} onChange={(event) => edit("template", event.target.value)}><option value="A01">Single trade threshold</option><option value="A03">1-minute aggregate</option></select></label><label>Asset<select value={form.asset_type} onChange={(event) => edit("asset_type", event.target.value)}><option value="option">Options</option><option value="stock">Stocks</option></select></label><label>Underlying or instrument universe<input value={form.universe} placeholder="GME (comma separated)" onChange={(event) => edit("universe", event.target.value)} /></label><label>Minimum size<input type="number" min="1" step="1" value={form.minimum_quantity} onChange={(event) => edit("minimum_quantity", event.target.value)} /></label><label>Minimum notional ($)<input type="number" min="1" step="0.01" value={form.minimum_notional} onChange={(event) => edit("minimum_notional", event.target.value)} /></label>{form.template === "A03" && <label>Window (seconds)<input type="number" min="1" step="1" value={form.rolling_window_seconds} onChange={(event) => edit("rolling_window_seconds", event.target.value)} /></label>}<div className="action-row"><button className="primary" type="submit" disabled={saving}>{saving ? "Saving..." : "Save rule"}</button></div></form><p className="muted-copy">For a notional-only rule, use minimum size 1. Option universes match either the exact contract or its underlying ticker.</p></article>
+      <article className="card padded-card"><div className="card-header"><div><h2>Saved rules</h2><p>{loading ? "Loading rules..." : `${rules.length} configured rule${rules.length === 1 ? "" : "s"}.`}</p></div><button className="quiet" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>{!loading && !rules.length && <p className="empty-flow">No rules saved yet.</p>}{rules.map((item) => <div className="health-row" key={item.rule_id}><div><strong>{item.rule_id}</strong><span>{String(item.rule.template)} · {String(item.rule.asset_type)} · {(item.rule.universe as string[] | undefined)?.join(", ") || "all watched instruments"} · size ≥ {String(item.rule.minimum_quantity)} · notional ≥ ${String(item.rule.minimum_notional)}</span></div><div className="action-row"><Badge tone={item.state === "active" ? "good" : item.state === "paused" ? "warn" : "neutral"}>{item.state}</Badge>{item.state === "active" && <button className="quiet" type="button" onClick={() => void changeRule(item, "pause")}>Pause</button>}{item.state !== "archived" && <button className="quiet" type="button" onClick={() => void changeRule(item, "archive")}>Archive</button>}</div></div>)}</article>
     </section>
   );
 }

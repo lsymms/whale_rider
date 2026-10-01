@@ -152,6 +152,7 @@ export function tradeQueryString(filters: TradeFilters, includePage = true): str
 export interface OptionContractInput { instrument_id: string; underlying: string }
 export interface WatchSettings { stock_symbols: string[]; option_contracts: OptionContractInput[]; option_chains: string[] }
 export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
+export interface AlertRuleView { rule_id: string; revision: number; state: string; paused_until: string | null; rule: Record<string, unknown> }
 
 async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -169,6 +170,10 @@ export const localApi = {
   watchSettings: () => requestJson<WatchSettings>("/settings/watchlist", "GET"),
   saveWatchSettings: (body: WatchSettings) => requestJson<WatchSettings>("/settings/watchlist", "PUT", body),
   simulateRule: (body: object) => requestJson<RuleDryRun>("/rules/simulate", "POST", body),
+  listRules: () => requestJson<AlertRuleView[]>("/rules", "GET"),
+  createRule: (body: object) => requestJson<AlertRuleView>("/rules", "POST", body),
+  pauseRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/pause`, "POST", {}),
+  archiveRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/archive`, "POST"),
   createImport: (body: object) => requestJson<ImportDraft>("/imports", "POST", body),
   updateImport: (id: string, body: object) => requestJson<ImportDraft>(`/imports/${encodeURIComponent(id)}/rows`, "PATCH", body),
   commitImport: (id: string) => requestJson<PositionSnapshot>(`/imports/${encodeURIComponent(id)}/commit`, "POST", {}),
