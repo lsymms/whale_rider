@@ -16,6 +16,7 @@ import {
   type SuggestionsResponse,
   type AlertRuleView,
   type NotificationHistoryItem,
+  type WatchSettings,
 } from "./api";
 import { capabilityRows } from "./capabilityView";
 import { feedRows, ingestionRows } from "./ingestionView";
@@ -198,21 +199,68 @@ function AlertLog() {
   return <section><div className="page-heading compact"><div><p className="eyebrow">DELIVERY HISTORY</p><h1>Alert log</h1><p className="lede">Triggered alerts and Telegram delivery attempts. Refreshes every five seconds.</p></div></div><article className="card padded-card">{loading ? <p className="muted-copy">Loading alert history...</p> : !items.length ? <p className="empty-flow">No alerts have fired yet.</p> : items.map((item) => <div className="health-row" key={item.notification_id}><div><strong>{item.kind.toUpperCase()} · {new Date(item.created_at).toLocaleString()}</strong><span>{item.text}</span>{item.last_error && <span className="alert-error">{item.last_error}</span>}</div><Badge tone={item.state === "sent" ? "good" : item.state === "dead" ? "bad" : "warn"}>{item.state}</Badge></div>)}</article></section>;
 }
 
+export interface AlertWatchItem { key: string; label: string; assetType: "stock" | "option"; universe: string }
+
+export function alertWatchItems(settings: WatchSettings): AlertWatchItem[] {
+  const items: AlertWatchItem[] = [];
+  for (const symbol of settings.stock_symbols) items.push({ key: `stock:${symbol}`, label: `${symbol} - stock`, assetType: "stock", universe: symbol });
+  for (const symbol of settings.option_chains) items.push({ key: `chain:${symbol}`, label: `${symbol} - all options`, assetType: "option", universe: symbol });
+  for (const contract of settings.option_contracts) items.push({ key: `option:${contract.instrument_id}`, label: `${contract.instrument_id} - individual option`, assetType: "option", universe: contract.instrument_id });
+  return items.sort((left, right) => left.label.localeCompare(right.label));
+}
+
 function Rules({ record, setNotice }: { record: (text: string) => void; setNotice: (value: Notice) => void }) {
   const [rules, setRules] = useState<AlertRuleView[]>([]);
+  const [watchSettings, setWatchSettings] = useState<WatchSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<AlertRuleView | null>(null);
   const [saving, setSaving] = useState(false);
-  const load = async () => { setLoading(true); try { setRules((await localApi.listRules()).filter((item) => item.state === "active" || item.state === "paused")); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setLoading(false); } };
+  const [watchSearch, setWatchSearch] = useState("");
+  const [form, setForm] = useState({ rule_id: "", template: "A01", watch_key: "", minimum_quantity: "1", minimum_notional: "1", rolling_window_seconds: "60" });
+  const watchItems = watchSettings ? alertWatchItems(watchSettings) : [];
+  const selectedWatchItem = watchItems.find((item) => item.key === form.watch_key);
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [savedRules, savedWatchSettings] = await Promise.all([localApi.listRules(), localApi.watchSettings()]);
+      setRules(savedRules.filter((item) => item.state === "active" || item.state === "paused"));
+      setWatchSettings(savedWatchSettings);
+    } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); }
+    finally { setLoading(false); }
+  };
   useEffect(() => { void load(); }, []);
-  const [form, setForm] = useState({ rule_id: "", template: "A01", asset_type: "option", universe: "GME", minimum_quantity: "1", minimum_notional: "1", rolling_window_seconds: "60" });
   const edit = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const beginEdit = (rule: AlertRuleView) => { setEditing(rule); setForm({ rule_id: rule.rule_id, template: String(rule.rule.template ?? "A01"), asset_type: String(rule.rule.asset_type ?? "option"), universe: (rule.rule.universe as string[] | undefined)?.join(", ") ?? "", minimum_quantity: String(rule.rule.minimum_quantity ?? "1"), minimum_notional: String(rule.rule.minimum_notional ?? "1"), rolling_window_seconds: String(rule.rule.rolling_window_seconds ?? "60") }); };
-  async function save(event: React.FormEvent) { event.preventDefault(); setSaving(true); try { const payload = { rule_id: form.rule_id.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-"), template: form.template, asset_type: form.asset_type, universe: form.universe.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), minimum_quantity: form.minimum_quantity || "1", minimum_notional: form.minimum_notional || "1", rolling_window_seconds: form.rolling_window_seconds || "60", destination_id: "local", expires_after_seconds: "60" }; if (editing) await localApi.reviseRule(editing.rule_id, editing.revision, payload); else await localApi.createRule(payload); setEditing(null); await load(); record(`${editing ? "Updated" : "Created"} alert rule ${payload.rule_id}`); setNotice({ tone: "good", text: editing ? "Rule updated." : "Rule created." }); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setSaving(false); } }
+  const selectWatchItem = (value: string) => {
+    setWatchSearch(value);
+    const normalized = value.trim().toUpperCase();
+    const match = watchItems.find((item) => item.key.toUpperCase() === normalized || item.label.toUpperCase() === normalized);
+    edit("watch_key", match?.key ?? "");
+  };
+  const beginEdit = (rule: AlertRuleView) => {
+    const assetType = String(rule.rule.asset_type ?? "option");
+    const universe = (rule.rule.universe as string[] | undefined)?.[0] ?? "";
+    const match = watchItems.find((item) => item.assetType === assetType && item.universe === universe);
+    setEditing(rule);
+    setWatchSearch(match?.label ?? universe);
+    setForm({ rule_id: rule.rule_id, template: String(rule.rule.template ?? "A01"), watch_key: match?.key ?? "", minimum_quantity: String(rule.rule.minimum_quantity ?? "1"), minimum_notional: String(rule.rule.minimum_notional ?? "1"), rolling_window_seconds: String(rule.rule.rolling_window_seconds ?? "60") });
+  };
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selectedWatchItem) { setNotice({ tone: "bad", text: "Select an item from the watchlist." }); return; }
+    setSaving(true);
+    try {
+      const payload = { rule_id: form.rule_id.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-"), template: form.template, asset_type: selectedWatchItem.assetType, universe: [selectedWatchItem.universe], minimum_quantity: form.minimum_quantity || "1", minimum_notional: form.minimum_notional || "1", rolling_window_seconds: form.rolling_window_seconds || "60", destination_id: "local", expires_after_seconds: "60" };
+      if (editing) await localApi.reviseRule(editing.rule_id, editing.revision, payload); else await localApi.createRule(payload);
+      setEditing(null); setWatchSearch(""); setForm((current) => ({ ...current, rule_id: "", watch_key: "" }));
+      await load(); record(`${editing ? "Updated" : "Created"} alert rule ${payload.rule_id}`); setNotice({ tone: "good", text: editing ? "Rule updated." : "Rule created." });
+    } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); }
+    finally { setSaving(false); }
+  }
   async function action(rule: AlertRuleView, kind: "pause" | "resume" | "delete") { try { if (kind === "delete") await localApi.deleteRule(rule.rule_id); else if (kind === "resume") await localApi.resumeRule(rule.rule_id); else await localApi.pauseRule(rule.rule_id); await load(); setNotice({ tone: "good", text: kind === "delete" ? "Rule deleted." : `Rule ${kind}d.` }); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } }
-  const editor = <article className="card padded-card"><p className="eyebrow">RULE MANAGEMENT</p><h2>{editing ? `Edit rule: ${editing.rule_id}` : "New Rule"}</h2><form className="rule-form" onSubmit={save}><label>Name<input value={form.rule_id} disabled={!!editing} onChange={(event) => edit("rule_id", event.target.value)} /></label><label>Rule type<select value={form.template} onChange={(event) => edit("template", event.target.value)}><option value="A01">Single trade threshold</option><option value="A03">1-minute aggregate</option></select></label><label>Asset<select value={form.asset_type} onChange={(event) => edit("asset_type", event.target.value)}><option value="option">Options</option><option value="stock">Stocks</option></select></label><label>Underlying or instrument universe<input value={form.universe} onChange={(event) => edit("universe", event.target.value)} /></label><label>Minimum size<input type="number" min="1" value={form.minimum_quantity} onChange={(event) => edit("minimum_quantity", event.target.value)} /></label><label>Minimum notional ($)<input type="number" min="1" step="0.01" value={form.minimum_notional} onChange={(event) => edit("minimum_notional", event.target.value)} /></label>{form.template === "A03" && <label>Window (seconds)<input type="number" min="1" value={form.rolling_window_seconds} onChange={(event) => edit("rolling_window_seconds", event.target.value)} /></label>}<div className="action-row"><button className="primary" type="submit" disabled={saving}>{saving ? "Saving..." : editing ? "Update rule" : "Save rule"}</button>{editing && <button className="quiet" type="button" onClick={() => setEditing(null)}>Cancel</button>}</div></form></article>;
-  const row = (rule: AlertRuleView) => <div className="health-row" key={rule.rule_id}><div><strong>{rule.rule_id}</strong><span>{String(rule.rule.template)} · {String(rule.rule.asset_type)} · {(rule.rule.universe as string[] | undefined)?.join(", ") || "all watched instruments"} · size ≥ {String(rule.rule.minimum_quantity)} · notional ≥ ${String(rule.rule.minimum_notional)}</span></div><div className="action-row"><span>{rule.state}</span>{rule.state === "active" ? <button className="quiet" type="button" onClick={() => void action(rule, "pause")}>Pause</button> : <button className="quiet" type="button" onClick={() => void action(rule, "resume")}>Resume</button>}<button className="quiet" type="button" onClick={() => beginEdit(rule)}>Edit</button><button className="quiet" type="button" onClick={() => void action(rule, "delete")}>Delete</button></div></div>;
-  return <section><div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">Manage durable threshold rules for executions and one-minute aggregates.</p></div><Badge tone="warn">NO DELIVERY</Badge></div>{editor}<article className="card padded-card"><div className="card-header"><div><p className="eyebrow">RULE MANAGEMENT</p><h2>Saved Rules</h2><p>{loading ? "Loading rules..." : `${rules.length} configured rule${rules.length === 1 ? "" : "s"}.`}</p></div><button className="quiet" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>{(["active", "paused"] as const).map((state) => { const matching = rules.filter((item) => item.state === state); return <section className="saved-rule-group" key={state}><h3>{state === "active" ? "Active" : "Paused"}</h3>{matching.length ? matching.map(row) : <p className="muted-copy">No {state} rules.</p>}</section>; })}</article></section>;
+  const row = (rule: AlertRuleView) => <div className="health-row" key={rule.rule_id}><div><strong>{rule.rule_id}</strong><span>{String(rule.rule.template)} - {String(rule.rule.asset_type)} - {(rule.rule.universe as string[] | undefined)?.join(", ") || "all watched instruments"} - size &gt;= {String(rule.rule.minimum_quantity)} - notional &gt;= ${String(rule.rule.minimum_notional)}</span></div><div className="action-row"><span>{rule.state}</span>{rule.state === "active" ? <button className="quiet" type="button" onClick={() => void action(rule, "pause")}>Pause</button> : <button className="quiet" type="button" onClick={() => void action(rule, "resume")}>Resume</button>}<button className="quiet" type="button" onClick={() => beginEdit(rule)}>Edit</button><button className="quiet" type="button" onClick={() => void action(rule, "delete")}>Delete</button></div></div>;
+  if (loading) return <section><div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">Loading watchlist...</p></div></div></section>;
+  if (!watchItems.length) return <section><div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">Manage durable threshold rules for executions and one-minute aggregates.</p></div></div><article className="card empty-state" role="alert"><h2>A watchlist is required</h2><p>Add a stock, an all-options chain, or an individual option on the Settings page before creating or managing alert rules.</p></article></section>;
+  return <section><div className="page-heading compact"><div><p className="eyebrow">RULE MANAGEMENT</p><h1>Alert rules</h1><p className="lede">Manage durable threshold rules for executions and one-minute aggregates.</p></div></div><article className="card padded-card"><p className="eyebrow">RULE MANAGEMENT</p><h2>{editing ? `Edit rule: ${editing.rule_id}` : "New Rule"}</h2><form className="rule-form" onSubmit={save}><label>Name<input value={form.rule_id} disabled={!!editing} onChange={(event) => edit("rule_id", event.target.value)} /></label><label>Rule type<select value={form.template} onChange={(event) => edit("template", event.target.value)}><option value="A01">Single trade threshold</option><option value="A03">1-minute aggregate</option></select></label><label>Watched item<input list="alert-watchlist-items" value={watchSearch} placeholder="Type to search the watchlist" autoComplete="off" onChange={(event) => selectWatchItem(event.target.value)} /><datalist id="alert-watchlist-items">{watchItems.map((item) => <option key={item.key} value={item.label} />)}</datalist></label><label>Minimum size<input type="number" min="1" value={form.minimum_quantity} onChange={(event) => edit("minimum_quantity", event.target.value)} /></label><label>Minimum notional ($)<input type="number" min="1" step="0.01" value={form.minimum_notional} onChange={(event) => edit("minimum_notional", event.target.value)} /></label>{form.template === "A03" && <label>Window (seconds)<input type="number" min="1" value={form.rolling_window_seconds} onChange={(event) => edit("rolling_window_seconds", event.target.value)} /></label>}<div className="action-row"><button className="primary" type="submit" disabled={saving || !selectedWatchItem}>{saving ? "Saving..." : editing ? "Update rule" : "Save rule"}</button>{editing && <button className="quiet" type="button" onClick={() => { setEditing(null); setWatchSearch(""); edit("watch_key", ""); }}>Cancel</button>}</div></form></article><article className="card padded-card"><div className="card-header"><div><p className="eyebrow">RULE MANAGEMENT</p><h2>Saved Rules</h2><p>{`${rules.length} configured rule${rules.length === 1 ? "" : "s"}.`}</p></div><button className="quiet" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>{(["active", "paused"] as const).map((state) => { const matching = rules.filter((item) => item.state === state); return <section className="saved-rule-group" key={state}><h3>{state === "active" ? "Active" : "Paused"}</h3>{matching.length ? matching.map(row) : <p className="muted-copy">No {state} rules.</p>}</section>; })}</article></section>;
 }
 
 function Positions({
