@@ -11,6 +11,18 @@ def client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings))
 
 
+def test_notification_delivery_setting_updates_backend_worker_state(tmp_path: Path) -> None:
+    with client(tmp_path) as test_client:
+        initial = test_client.get('/api/v1/notifications/settings')
+        assert initial.status_code == 200
+        updated = test_client.put('/api/v1/notifications/settings', json={'enabled': False})
+        assert updated.json() == {'enabled': False}
+        assert test_client.get('/api/v1/notifications/settings').json() == {'enabled': False}
+        assert test_client.put('/api/v1/notifications/settings', json={'enabled': 'no'}).status_code == 422
+    with client(tmp_path) as restarted:
+        assert restarted.get('/api/v1/notifications/settings').json() == {'enabled': False}
+
+
 def stock_row(*, review: bool = False) -> dict[str, object]:
     return {
         "instrument_id": "NVDA", "underlying": "NVDA", "asset_type": "stock", "quantity": "100",

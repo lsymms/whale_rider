@@ -3,13 +3,17 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from threading import Event, RLock, Thread
+import json
+import os
 import time
+import urllib.parse
+import urllib.request
 
 from backend.adapters.webull.contracts import _contract_items, _choice
-from backend.adapters.webull.market import normalize_webull_tick
-from backend.domain.market import SourceMode
 from backend.storage import RuleStore, SqliteOutbox
 from backend.workers.alert_evaluation import PersistentAlertWorker
+from backend.adapters.telegram import TelegramAdapter
+from backend.workers.delivery import DeliveryWorker
 
 
 def tick_items(body):
@@ -26,7 +30,7 @@ def tick_items(body):
 
 
 class BackendMonitor:
-    def __init__(self, store, client=None, interval=1.3):
+    def __init__(self, store, client=None, interval=1.3, notifications_enabled=None):
         self.store, self.client, self.interval = store, client, interval
         self._stop = Event()
         self._lock = RLock()
@@ -36,7 +40,12 @@ class BackendMonitor:
         self._started = None
         self._feeds = {asset: {"state": "unavailable", "last_event_at": None, "last_attempt_at": None} for asset in ("stock", "options")}
         self._history = {}
-        self._alert_worker = PersistentAlertWorker(RuleStore(store.database), SqliteOutbox(store.database))
+        outbox = SqliteOutbox(store.database)
+        self._alert_worker = PersistentAlertWorker(RuleStore(store.database), outbox)
+        self._notifications_enabled = notifications_enabled or (lambda: False)
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        self._delivery_worker = DeliveryWorker(outbox, TelegramAdapter(self._telegram_transport(token), test_destination_id=chat_id, test_delivery_enabled=True, live_delivery_enabled=True)) if token and chat_id else None
 
     def start(self):
         if self.client is None:
@@ -48,6 +57,36 @@ class BackendMonitor:
             thread = Thread(target=target, name=f"watch-{name}", daemon=True)
             self._threads.append(thread)
             thread.start()
+        if self._delivery_worker is not None:
+            thread = Thread(target=self._deliver, name="alert-delivery", daemon=True)
+            self._threads.append(thread)
+            thread.start()
+
+    @staticmethod
+    def _telegram_transport(token):
+        def send(destination, message):
+            body = urllib.parse.urlencode({"chat_id": destination, "text": message}).encode()
+            request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+            except Exception as error:
+                raise OSError(str(error)) from error
+            if not payload.get("ok"):
+                raise OSError("Telegram rejected the alert message")
+            return str(payload.get("result", {}).get("message_id", ""))
+        return send
+
+    def _deliver(self):
+        while not self._stop.is_set():
+            if not self._notifications_enabled():
+                self._stop.wait(1)
+                continue
+            try:
+                delivered = self._delivery_worker.deliver_one(datetime.now(UTC))
+            except Exception:
+                delivered = None
+            self._stop.wait(0.1 if delivered is not None else 1)
 
     def stop(self):
         self._stop.set()
@@ -154,15 +193,9 @@ class BackendMonitor:
                     if response.status != 200:
                         raise OSError(f"HTTP {response.status}")
                     ticks = tick_items(response.body)
-                    now = datetime.now(UTC)
-                    for tick in ticks:
-                        try:
-                            event = normalize_webull_tick(tick, asset_type=asset, received_at=now, source_mode=SourceMode.POLLED, instrument_id=identifier, underlying=item["underlying"])
-                            self._alert_worker.process_event(event, now=now)
-                        except (KeyError, TypeError, ValueError):
-                            continue
                     envelope = {k: v for k, v in response.body.items() if k not in {"ticks", "items", "data", "result"}} if isinstance(response.body, dict) else {}
-                    added = self.store.ingest(asset, identifier, item["underlying"], ticks, metadata=item.get("metadata"), feed_metadata=envelope, source=source)
+                    added = self.store.ingest(asset, identifier, item["underlying"], ticks, metadata=item.get("metadata"), feed_metadata=envelope, source=source,
+                                              on_append=lambda event: self._alert_worker.process_event(event, now=datetime.now(UTC)))
                     coverage = {"state": "available_window", "received_ticks": len(ticks), "appended_ticks": added,
                                 "ingestion_mode": source,
                                 "last_attempt_at": attempt, "limit": 1000 if asset == "stock" else 1200,

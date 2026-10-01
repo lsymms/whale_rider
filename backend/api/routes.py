@@ -11,6 +11,7 @@ import urllib.request
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from backend.storage.trade_query import TradeQuery
+from backend.storage.monitor import MonitorStore
 
 from backend.domain.alerts.engine import AlertEngine, AlertRule, MarketEvent, RuleTemplate
 from backend.domain.positions import VersionConflict
@@ -20,6 +21,18 @@ from .service import LocalApiService, decimal_text, parse_datetime, required_tex
 
 
 router = APIRouter(prefix="/api/v1")
+
+@router.get("/notifications/settings")
+async def notification_settings(request: Request) -> dict[str, bool]:
+    return {"enabled": bool(request.app.state.notification_state["enabled"])}
+
+@router.put("/notifications/settings")
+async def update_notification_settings(payload: dict[str, object], request: Request) -> dict[str, bool]:
+    if not isinstance(payload.get("enabled"), bool):
+        raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "enabled must be a boolean"})
+    value = MonitorStore(request.app.state.database).save_notification_settings(payload["enabled"])
+    request.app.state.notification_state.update(value)
+    return value
 
 @router.post("/notifications/test")
 async def test_notification() -> dict[str, object]:

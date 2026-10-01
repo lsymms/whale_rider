@@ -62,6 +62,18 @@ def test_overlap_dedup_preserves_identical_print_multiplicity_and_scopes_ids(tmp
     assert store.ingest('stock', 'MSFT', 'MSFT', [tick('one')]) == 1
 
 
+def test_ingest_callback_receives_only_new_normalized_ticks_with_option_multiplier(tmp_path):
+    store = store_at(tmp_path)
+    events = []
+    raw = tick('option-trade', '5')
+    assert store.ingest('option', 'GME261002C00005000', 'GME', [raw], metadata={'multiplier': '100'}, on_append=events.append) == 1
+    assert len(events) == 1
+    assert events[0].notional == 5000
+    assert events[0].price_multiplier == 100
+    assert store.ingest('option', 'GME261002C00005000', 'GME', [raw], metadata={'multiplier': '100'}, on_append=events.append) == 0
+    assert len(events) == 1
+
+
 def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):
     store = store_at(tmp_path)
     raw = {'price': '1', 'mystery_time': 'x', 'volume': '2', 'condition': ['a','b']}

@@ -54,6 +54,20 @@ class MonitorStore:
             db.execute("INSERT INTO settings(key,value_json) VALUES('watch_settings',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP", (json.dumps(value),))
         return value
 
+    def notification_settings(self, default=True):
+        with closing(self.database.connect()) as db:
+            row = db.execute("SELECT value_json FROM settings WHERE key='notification_settings'").fetchone()
+        if row is None:
+            return {"enabled": bool(default)}
+        value = json.loads(row[0])
+        return {"enabled": bool(value.get("enabled", default))}
+
+    def save_notification_settings(self, enabled):
+        value = {"enabled": bool(enabled)}
+        with closing(self.database.connect()) as db, db:
+            db.execute("INSERT INTO settings(key,value_json) VALUES('notification_settings',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP", (json.dumps(value),))
+        return value
+
     def coverage(self):
         with closing(self.database.connect()) as db:
             return [json.loads(row[0]) for row in db.execute("SELECT value_json FROM monitor_coverage")]
@@ -90,7 +104,7 @@ class MonitorStore:
                     # identities from a pruned batch can target the wrong print.
                     db.execute("UPDATE watched_ticks SET notional=?,record_json=? WHERE id=?", (float(record["notional"]) if record["notional"] else None, json.dumps(record, default=str), row["id"]))
 
-    def ingest(self, asset, instrument, underlying, ticks, *, metadata=None, feed_metadata=None, source="polled"):
+    def ingest(self, asset, instrument, underlying, ticks, *, metadata=None, feed_metadata=None, source="polled", on_append=None):
         now = datetime.now(UTC)
         occurrences = Counter()
         candidates = []
@@ -104,6 +118,7 @@ class MonitorStore:
             identity = f"id:{provider_id}" if provider_id is not None else f"hash:{digest}:{occurrences[digest]}"
             candidates.append((identity, tick, provider_id))
         added = 0
+        appended_events = []
         with closing(self.database.connect()) as db, db:
             # Serialize receipt claims, payload writes, pruning, and the history
             # checkpoint. A failure rolls all of them back, making retries safe.
@@ -125,6 +140,9 @@ class MonitorStore:
                 if fresh:
                     db.execute("INSERT INTO watched_ticks(asset_type,instrument,underlying,identity,event_time,notional,record_json) VALUES(?,?,?,?,?,?,?)", (asset, instrument, underlying, identity, record["observed_at"], notional, json.dumps(record, default=str)))
                     added += 1
+                    event = self._normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now)
+                    if event is not None:
+                        appended_events.append(event)
                 else:
                     # Metadata enrichment updates a retained observation in place;
                     # it is not ingestion and must not increment appended counts.
@@ -133,21 +151,35 @@ class MonitorStore:
                     db.execute("UPDATE watched_ticks SET notional=?,record_json=? WHERE asset_type=? AND instrument=? AND identity=?", (notional, json.dumps(record, default=str), asset, instrument, identity))
             db.execute("DELETE FROM watched_ticks WHERE asset_type=? AND instrument=? AND id NOT IN (SELECT id FROM watched_ticks WHERE asset_type=? AND instrument=? ORDER BY notional DESC,event_time DESC,id DESC LIMIT ?)", (asset,instrument,asset,instrument,self.retention))
             db.execute("INSERT INTO tick_ingestion_state VALUES(?,?,?) ON CONFLICT(asset_type,instrument) DO UPDATE SET processed_at=excluded.processed_at", (asset, instrument, now.isoformat()))
+        if on_append is not None:
+            for event in appended_events:
+                on_append(event)
         return added
 
     @staticmethod
-    def _tick_record(asset, instrument, underlying, tick, provider_id, metadata, feed_metadata, source, now):
+    def _normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now):
         enriched = dict(tick)
         multiplier = (metadata or {}).get("multiplier")
         if multiplier is not None:
             enriched.setdefault("multiplier", multiplier)
+        try:
+            return normalize_webull_tick(enriched, asset_type=asset, received_at=now,
+                                         source_mode=SourceMode.POLLED, instrument_id=instrument,
+                                         underlying=underlying)
+        except (ValueError, TypeError, OverflowError, OSError):
+            return None
+
+    @staticmethod
+    def _tick_record(asset, instrument, underlying, tick, provider_id, metadata, feed_metadata, source, now):
         record = {"ticker": underlying, "instrument": instrument, "asset_type": asset,
                   "raw": tick, "contract_metadata": metadata or {}, "feed_metadata": feed_metadata or {}, "received_at": now.isoformat(),
                   "identity_reliable": provider_id is not None, "source_mode": source,
                   "quantity": None, "price": None,
                   "notional": None, "observed_at": None}
         try:
-            event = normalize_webull_tick(enriched, asset_type=asset, received_at=now, source_mode=SourceMode.POLLED, instrument_id=instrument, underlying=underlying)
+            event = MonitorStore._normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now)
+            if event is None:
+                raise ValueError("unrecognized trade fields")
             record.update(quantity=str(event.quantity), price=str(event.price),
                           notional=str(event.notional) if event.notional is not None else None,
                           observed_at=event.event_time.isoformat(),

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+import os
 from uuid import NAMESPACE_URL, uuid5
 
 from backend.domain.alerts import AlertEngine, AlertOutcome, AlertRule, MarketEvent, RuleTemplate
@@ -52,7 +53,8 @@ class PersistentAlertWorker:
             if not outcome.triggered or outcome.enrichment_only:
                 results.append(EvaluationResult(stored.rule_id, event.offset, outcome, None))
                 continue
-            idempotency = f"alert:{stored.rule_id}:{stored.revision}:{event.provenance.source}:{event.provenance.provider_event_id or event.offset}"
+            event_identity = event.provenance.provider_event_id or event.offset or event.provenance.payload_hash
+            idempotency = f"alert:{stored.rule_id}:{stored.revision}:{event.provenance.source}:{event_identity}"
             notification = Notification(
                 notification_id=str(uuid5(NAMESPACE_URL, idempotency)),
                 idempotency_key=idempotency,
@@ -83,6 +85,8 @@ def build_rule(stored: StoredRule) -> tuple[AlertRule, str, timedelta]:
         escalation_multiple=Decimal(str(value.get("escalation_multiple", "2"))),
     )
     destination = str(value["destination_id"]).strip()
+    if destination == "local":
+        destination = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not destination:
         raise ValueError("destination_id is required")
     expiry = timedelta(seconds=int(value.get("expires_after_seconds", 60)))
