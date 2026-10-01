@@ -3,6 +3,17 @@ import { localApi, type BiggestTrade, type BiggestTradesResponse, type TradeFilt
 
 const defaults: TradeFilters = { ticker: "", asset_type: "", instrument: "", min_size: "", max_size: "", min_notional: "", max_notional: "", observed_from: "", observed_to: "", sort_by: "notional", sort_order: "desc" };
 const savedTradeFilters = (): TradeFilters => { try { return { ...defaults, ...JSON.parse(localStorage.getItem("whale-rider.trade-filters") ?? "{}") }; } catch { return { ...defaults }; } };
+function filterDraft(filters: TradeFilters): TradeFilters {
+  const draft = { ...filters };
+  for (const key of ["observed_from", "observed_to"] as const) {
+    if (!draft[key]) continue;
+    const date = new Date(draft[key]);
+    if (Number.isNaN(date.valueOf())) continue;
+    const pad = (value: number) => String(value).padStart(2, "0");
+    draft[key] = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+  return draft;
+}
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : "The trade request failed.";
 
 export function appliedTradeFilters(draft: TradeFilters): TradeFilters {
@@ -43,7 +54,7 @@ function optionType(trade: BiggestTrade): "Call" | "Put" | "Unknown" | "?" {
 export function BiggestTrades() {
   const [showSideHelp, setShowSideHelp] = useState(false);
   const [result, setResult] = useState<BiggestTradesResponse | null>(null);
-  const [draft, setDraft] = useState<TradeFilters>(() => savedTradeFilters());
+  const [draft, setDraft] = useState<TradeFilters>(() => filterDraft(savedTradeFilters()));
   const [filters, setFilters] = useState<TradeFilters>(() => savedTradeFilters());
   const [page, setPage] = useState(() => Number(localStorage.getItem("whale-rider.trade-page") ?? 1));
   const [pageSize, setPageSize] = useState(() => Number(localStorage.getItem("whale-rider.trade-page-size") ?? 20));
