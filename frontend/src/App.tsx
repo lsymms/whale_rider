@@ -349,6 +349,7 @@ function Settings() {
   const [loadingExpiry, setLoadingExpiry] = useState<string | null>(null);
   const [contracts, setContracts] = useState<OptionContractInput[]>([]);
   const [message, setMessage] = useState<Notice>(null);
+  useEffect(() => { if (!message) return; const timer = window.setTimeout(() => setMessage(null), 10000); return () => window.clearTimeout(timer); }, [message]);
 
   async function runProbe() {
     setRunning(true);
@@ -502,7 +503,7 @@ function Settings() {
   return (
     <section>
       <div className="page-heading compact"><div><p className="eyebrow">LOCAL CONTROLS</p><h1>Settings &amp; health</h1><p className="lede">Run a read-only capability check for fresh Webull stock, option, and account access states.</p></div><button className="primary" disabled={running} onClick={() => void runProbe()}>{running ? "Probing" : "Run capability probe"}</button></div>
-      {message && <div className={`banner banner-${message.tone}`} role="status">{message.text}</div>}
+      {message && <div className={`banner banner-${message.tone}`} role="status">{message.text}<button type="button" onClick={() => setMessage(null)} aria-label="Dismiss message">×</button></div>}
       <article className="card">
         <div className="card-header"><div><h2>Webull access</h2><p>Operator-triggered and read-only. Secrets, account values, and raw provider errors are never displayed.</p></div><Badge tone={probe?.source === "operator_probe" ? "good" : "warn"}>{probe?.source === "operator_probe" ? "PROBED" : "NOT PROBED"}</Badge></div>
         {capabilityRows(probe).map((row) => <div className="health-row" key={row.label}><div><strong>{row.label}</strong><span>{row.detail}</span></div><Badge tone={row.state === "verified" ? "good" : row.state === "unavailable" ? "bad" : "warn"}>{row.state}</Badge></div>)}
@@ -559,6 +560,7 @@ export function App() {
   const [suggestions, setSuggestions] = useState<SuggestionsResponse | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
+  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 10000); return () => window.clearTimeout(timer); }, [notice]);
 
   useEffect(() => { void loadLocalApiStatus().then(setApi); }, []);
 
