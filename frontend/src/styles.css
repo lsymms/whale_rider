@@ -41,7 +41,7 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .trade-search { padding: 18px 20px; border-bottom: 1px solid #26364a; }
 .trade-filter-panel > summary { padding: 14px 20px; color: #9ce7d8; cursor: pointer; font-weight: 700; }
 .rule-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }.rule-form label { display: grid; gap: 6px; color: #9aaec4; font-size: 12px; font-weight: 700; }.rule-form input, .rule-form select { width: 100%; box-sizing: border-box; border: 1px solid #3a5069; border-radius: 6px; padding: 9px 10px; background: #0a1525; color: #e9f2ff; font: inherit; font-weight: 500; }.rule-form .action-row { grid-column: 1 / -1; }
-.rule-controls { display: grid; gap: 7px; margin: 0 0 14px; }.rule-control { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #29445a; border-radius: 8px; background: #0b1727; font-size: 12px; }.rule-control span { color: #91a4ba; }.rule-control button:first-of-type { margin-left: auto; }
+.rule-controls { display: grid; gap: 7px; margin: 0 0 14px; }.rule-control { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #29445a; border-radius: 8px; background: #0b1727; font-size: 12px; }.rule-control span { color: #91a4ba; }.rule-control button:first-of-type { margin-left: auto; }.biggest-trades .health-row .badge { display: none; }.biggest-trades .health-row .action-row button:last-child { font-size: 0; }.biggest-trades .health-row .action-row button:last-child::after { content: "Delete"; font-size: 12px; }
 .option-lookup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid #26364a; color: #96a6bc; font-size: 12px; }
 .option-lookup-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); width: 100%; max-height: 240px; overflow: auto; gap: 6px; }
 .field-help { color: #9ce7d8; cursor: help; }
@@ -79,3 +79,4 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .biggest-trades .table-scroll { max-width: 100%; scrollbar-gutter: stable; }
 .brand-logo { width: 38px; height: 38px; flex: 0 0 auto; }
 @media (max-width: 760px) { .dashboard-grid > .right-rail { grid-template-columns: minmax(0, 1fr); } }
+.card.padded-card .health-row .badge { display: none; }.card.padded-card .health-row .action-row button:last-child { font-size: 0; }.card.padded-card .health-row .action-row button:last-child::after { content: "Delete"; font-size: 12px; }

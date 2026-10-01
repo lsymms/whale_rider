@@ -104,6 +104,12 @@ class RuleStore:
             raise RuleNotFound(rule_id)
         return self.get(rule_id)
 
+    def delete(self, rule_id: str) -> None:
+        with self._database.connect() as connection:
+            result = connection.execute("DELETE FROM alert_rules WHERE rule_id=?", (rule_id,))
+        if result.rowcount != 1:
+            raise RuleNotFound(rule_id)
+
     def _exists(self, rule_id: str) -> bool:
         with self._database.connect() as connection:
             return connection.execute("SELECT 1 FROM alert_rules WHERE rule_id=?", (rule_id,)).fetchone() is not None

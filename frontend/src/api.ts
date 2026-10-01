@@ -154,7 +154,7 @@ export interface WatchSettings { stock_symbols: string[]; option_contracts: Opti
 export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
 export interface AlertRuleView { rule_id: string; revision: number; state: string; paused_until: string | null; rule: Record<string, unknown> }
 
-async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
+async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const payload: unknown = await response.json();
   if (!response.ok) {
@@ -165,7 +165,7 @@ async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "
 }
 async function reviseRule<T>(ruleId: string, revision: number, body: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}/rules/${encodeURIComponent(ruleId)}`, { method: "PATCH", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/json", "If-Match": String(revision) }, body: JSON.stringify(body) });
-  const payload: unknown = await response.json();
+  const payload: unknown = response.status === 204 ? null : await response.json();
   if (!response.ok) throw new Error(payload && typeof payload === "object" && "detail" in payload ? JSON.stringify((payload as { detail: unknown }).detail) : `HTTP ${response.status}`);
   return payload as T;
 }
@@ -181,6 +181,7 @@ export const localApi = {
   reviseRule: (ruleId: string, revision: number, body: object) => reviseRule<AlertRuleView>(ruleId, revision, body),
   pauseRule: (ruleId: string, until?: string | null) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/pause`, "POST", until === undefined ? {} : { until }),
   archiveRule: (ruleId: string) => requestJson<AlertRuleView>(`/rules/${encodeURIComponent(ruleId)}/archive`, "POST"),
+  deleteRule: (ruleId: string) => requestJson<unknown>(`/rules/${encodeURIComponent(ruleId)}`, "DELETE"),
   createImport: (body: object) => requestJson<ImportDraft>("/imports", "POST", body),
   updateImport: (id: string, body: object) => requestJson<ImportDraft>(`/imports/${encodeURIComponent(id)}/rows`, "PATCH", body),
   commitImport: (id: string) => requestJson<PositionSnapshot>(`/imports/${encodeURIComponent(id)}/commit`, "POST", {}),

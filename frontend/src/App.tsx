@@ -165,7 +165,7 @@ function Rules({ record, setNotice }: { record: (text: string) => void; setNotic
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<AlertRuleView | null>(null);
   const [form, setForm] = useState({ rule_id: "", template: "A01", asset_type: "option", universe: "GME", minimum_quantity: "4980", minimum_notional: "1", rolling_window_seconds: "60" });
-  const load = async () => { setLoading(true); try { setRules(await localApi.listRules()); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setLoading(false); } };
+  const load = async () => { setLoading(true); try { setRules((await localApi.listRules()).filter((item) => item.state !== "archived")); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setLoading(false); } };
   useEffect(() => { void load(); }, []);
   const edit = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
   function beginEdit(rule: AlertRuleView) { setEditing(rule); setForm({ rule_id: rule.rule_id, template: String(rule.rule.template ?? "A01"), asset_type: String(rule.rule.asset_type ?? "option"), universe: (rule.rule.universe as string[] | undefined)?.join(", ") ?? "", minimum_quantity: String(rule.rule.minimum_quantity ?? "1"), minimum_notional: String(rule.rule.minimum_notional ?? "1"), rolling_window_seconds: String(rule.rule.rolling_window_seconds ?? "60") }); }
@@ -178,7 +178,7 @@ function Rules({ record, setNotice }: { record: (text: string) => void; setNotic
       await load(); setEditing(null); setForm((current) => ({ ...current, rule_id: "" })); setNotice({ tone: "good", text: editing ? "Alert rule updated." : "Alert rule saved and active." }); record(`${editing ? "Updated" : "Created"} alert rule ${payload.rule_id}`);
     } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } finally { setSaving(false); }
   }
-  async function changeRule(rule: AlertRuleView, action: "pause" | "resume" | "archive") { try { if (action === "archive") await localApi.archiveRule(rule.rule_id); else await localApi.pauseRule(rule.rule_id, action === "resume" ? null : undefined); await load(); setNotice({ tone: "good", text: `Rule ${action === "archive" ? "deleted" : `${action}d`}.` }); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } }
+  async function changeRule(rule: AlertRuleView, action: "pause" | "resume" | "archive") { try { if (action === "archive") await localApi.deleteRule(rule.rule_id); else await localApi.pauseRule(rule.rule_id, action === "resume" ? null : undefined); await load(); setNotice({ tone: "good", text: `Rule ${action === "archive" ? "deleted" : `${action}d`}.` }); } catch (error) { setNotice({ tone: "bad", text: errorText(error) }); } }
 
   return (
     <section>

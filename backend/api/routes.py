@@ -94,6 +94,13 @@ async def probe_capabilities(request: Request) -> dict[str, object]:
     except ValueError as error:
         raise failure(error) from error
 
+@router.delete("/rules/{rule_id}", status_code=204)
+async def delete_rule(rule_id: str, request: Request) -> None:
+    try:
+        rules(request).delete(rule_id)
+    except RuleNotFound as error:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "rule not found"}) from error
+
 
 @router.get("/ingestion/status")
 async def ingestion_status(request: Request) -> dict[str, object]:
