@@ -41,7 +41,8 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=NOW)
 
     assert result[0].notification is not None
-    assert "GME261002C00005000 (underlying GME)" in result[0].notification.text
+    assert "GME $5 Call - expires Oct 2, 2026" in result[0].notification.text
+    assert "Option ticker: GME261002C00005000" in result[0].notification.text
 
 
 def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delivery(tmp_path: Path) -> None:
