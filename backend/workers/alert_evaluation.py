@@ -118,9 +118,10 @@ def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: Aler
     quantity = format(event.quantity or Decimal("0"), "f")
     price = format(event.price or Decimal("0"), "f")
     notional = format(outcome.notional or Decimal("0"), "f")
+    instrument = event.underlying if event.asset_type == "stock" else f"{event.instrument_id} (underlying {event.underlying})"
     return "\n".join((
         f"WR-{event.offset or 0} | {stored.payload['template']} | {event.asset_type.upper()} EXECUTION",
-        f"{event.underlying} | {quantity} {event.quantity_unit} x ${price} = ${notional}",
+        f"{instrument} | {quantity} {event.quantity_unit} x ${price} = ${notional}",
         f"Rule {stored.rule_id} v{stored.revision} | source {event.provenance.source_mode.value}",
         "Observed execution; intent unknown. Review in the local app.",
     ))

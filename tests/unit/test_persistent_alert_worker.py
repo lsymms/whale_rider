@@ -29,6 +29,21 @@ def rule() -> dict[str, object]:
     return {"template": "A01", "asset_type": "stock", "universe": ["NVDA"], "minimum_quantity": "10000", "minimum_notional": "1000000", "cooldown_seconds": 60, "destination_id": "test-chat", "expires_after_seconds": 120}
 
 
+def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) -> None:
+    db = database(tmp_path)
+    option_rule = {**rule(), "asset_type": "option", "universe": ["GME"], "minimum_quantity": "5", "minimum_notional": "1"}
+    RuleStore(db).create("gme-option", option_rule)
+    event = normalize_execution(
+        {"instrument_id": "GME261002C00005000", "underlying": "GME", "asset_type": "option", "event_time": NOW.isoformat(), "quantity": "5", "price": "10", "price_multiplier": "100"},
+        Provenance("fixture", SourceMode.REPLAY, NOW, NOW, "option-hash", "option-trade-1", True),
+    )
+
+    result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=NOW)
+
+    assert result[0].notification is not None
+    assert "GME261002C00005000 (underlying GME)" in result[0].notification.text
+
+
 def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delivery(tmp_path: Path) -> None:
     db = database(tmp_path)
     RuleStore(db).create("large-nvda", rule())
