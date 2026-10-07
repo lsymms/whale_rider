@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.config import Settings
-from backend.storage import Database
+from backend.storage import Database, RuleStore, SqliteOutbox
 from backend.storage.monitor import MonitorStore
+from backend.workers.alert_evaluation import PersistentAlertWorker
 from backend.workers.monitor import BackendMonitor, tick_items
 from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
 
@@ -70,8 +71,27 @@ def test_ingest_callback_receives_only_new_normalized_ticks_with_option_multipli
     assert len(events) == 1
     assert events[0].notional == 5000
     assert events[0].price_multiplier == 100
+    assert events[0].provenance.identity_reliable
+    assert events[0].provenance.provider_event_id.startswith('receipt:option:GME261002C00005000:')
     assert store.ingest('option', 'GME261002C00005000', 'GME', [raw], metadata={'multiplier': '100'}, on_append=events.append) == 0
     assert len(events) == 1
+
+
+def test_storage_receipts_allow_a03_to_aggregate_distinct_webull_http_ticks(tmp_path):
+    store = store_at(tmp_path)
+    RuleStore(store.database).create('gme-whale-stock', {
+        'template': 'A03', 'asset_type': 'stock', 'universe': ['GME'],
+        'minimum_quantity': '1', 'minimum_notional': '10000',
+        'rolling_window_seconds': '60', 'destination_id': 'test-chat', 'expires_after_seconds': '60',
+    })
+    worker = PersistentAlertWorker(RuleStore(store.database), SqliteOutbox(store.database))
+    rows = [tick(f'gme-{index}', volume, time=f'179138696{index}000') for index, volume in enumerate(('1200', '1100', '1000'))]
+
+    assert store.ingest('stock', 'GME', 'GME', rows, on_append=lambda event: worker.process_event(event, now=datetime.now(UTC))) == 3
+
+    history = SqliteOutbox(store.database).history()
+    assert len(history) == 1
+    assert 'Rule gme-whale-stock' in history[0].text
 
 
 def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):

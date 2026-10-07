@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 import csv
 import io
@@ -140,7 +141,7 @@ class MonitorStore:
                 if fresh:
                     db.execute("INSERT INTO watched_ticks(asset_type,instrument,underlying,identity,event_time,notional,record_json) VALUES(?,?,?,?,?,?,?)", (asset, instrument, underlying, identity, record["observed_at"], notional, json.dumps(record, default=str)))
                     added += 1
-                    event = self._normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now)
+                    event = self._normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now, receipt_identity=identity)
                     if event is not None:
                         appended_events.append(event)
                 else:
@@ -157,15 +158,19 @@ class MonitorStore:
         return added
 
     @staticmethod
-    def _normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now):
+    def _normalized_event(asset, instrument, underlying, tick, provider_id, metadata, source, now, receipt_identity=None):
         enriched = dict(tick)
         multiplier = (metadata or {}).get("multiplier")
         if multiplier is not None:
             enriched.setdefault("multiplier", multiplier)
         try:
-            return normalize_webull_tick(enriched, asset_type=asset, received_at=now,
-                                         source_mode=SourceMode.POLLED, instrument_id=instrument,
-                                         underlying=underlying)
+            event = normalize_webull_tick(enriched, asset_type=asset, received_at=now,
+                                          source_mode=SourceMode.POLLED, instrument_id=instrument,
+                                          underlying=underlying)
+            if receipt_identity is not None:
+                receipt_id = f"receipt:{asset}:{instrument}:{receipt_identity}"
+                event = replace(event, provenance=replace(event.provenance, provider_event_id=receipt_id, identity_reliable=True))
+            return event
         except (ValueError, TypeError, OverflowError, OSError):
             return None
 

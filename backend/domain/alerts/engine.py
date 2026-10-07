@@ -122,7 +122,7 @@ class AlertEngine:
     """In-memory evaluator intended to be driven by a durable journal in the app layer."""
 
     def __init__(self) -> None:
-        self._seen_reliable_ids: set[str] = set()
+        self._seen_reliable_ids: set[tuple[str, str]] = set()
         self._last_alert: dict[tuple[str, str, str], tuple[datetime, Decimal]] = {}
         self._windows: dict[tuple[str, str, str], list[MarketEvent]] = defaultdict(list)
 
@@ -133,10 +133,11 @@ class AlertEngine:
             return self._outcome(OutcomeCode.WRONG_ASSET, rule, event)
         if rule.universe and event.instrument_id not in rule.universe and event.underlying not in rule.universe:
             return self._outcome(OutcomeCode.OUTSIDE_UNIVERSE, rule, event)
-        if event.identity_reliable and event.event_id in self._seen_reliable_ids:
+        seen_key = (rule.rule_id, event.event_id)
+        if event.identity_reliable and seen_key in self._seen_reliable_ids:
             return self._outcome(OutcomeCode.DUPLICATE, rule, event)
         if event.identity_reliable:
-            self._seen_reliable_ids.add(event.event_id)
+            self._seen_reliable_ids.add(seen_key)
         notional = event.notional
         if notional is None:
             return self._outcome(OutcomeCode.UNKNOWN_MULTIPLIER, rule, event)

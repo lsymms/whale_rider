@@ -53,6 +53,15 @@ def test_reliable_duplicate_is_suppressed_but_distinct_identical_prints_are_pres
     assert engine.evaluate(current, event("same-economics", identity_reliable=False)).code is OutcomeCode.COOLDOWN
 
 
+def test_reliable_event_is_evaluated_independently_by_each_rule() -> None:
+    engine = AlertEngine()
+    first = rule(RuleTemplate.A01, rule_id="first")
+    second = rule(RuleTemplate.A01, rule_id="second")
+    current = event("shared-provider-event")
+    assert engine.evaluate(first, current).code is OutcomeCode.TRIGGERED
+    assert engine.evaluate(second, current).code is OutcomeCode.TRIGGERED
+
+
 def test_a03_requires_reliable_identity_and_counts_distinct_events_in_window() -> None:
     engine = AlertEngine()
     repeated = rule(RuleTemplate.A03, minimum_notional=Decimal("3000000"), qualifying_minimum_notional=Decimal("1000000"))
