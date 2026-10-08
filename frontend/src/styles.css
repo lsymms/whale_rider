@@ -84,3 +84,19 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .card.padded-card .health-row .badge { display: none; }.card.padded-card .health-row .action-row button:last-child { font-size: 0; }.card.padded-card .health-row .action-row button:last-child::after { content: "Delete"; font-size: 12px; }
 .notification-stack { position: fixed; z-index: 100; top: 18px; right: 22px; width: min(420px, calc(100vw - 44px)); display: grid; gap: 8px; }.banner { position: relative; width: 100%; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px 15px; border: 1px solid #345a63; border-radius: 8px; background: #102332f5; box-shadow: 0 14px 30px #0008; }.banner-good { border-color: #277257; background: #10372ff5; color: #a7f0d9; }.banner-bad { border-color: #9a414b; background: #431f2af5; color: #ffd0d0; }.banner-warn { border-color: #80652d; background: #3a2d18f5; color: #ffe0a0; }.banner button { flex: 0 0 auto; border: 0; padding: 0; background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 .notification-setting { display: inline-flex; align-items: center; gap: 7px; color: #9aaec4; font-size: 12px; }
+.oi-card { overflow: hidden; }
+.oi-picker { display: grid; gap: 6px; color: #8fa0b7; font-size: 11px; }
+.oi-picker select { min-width: 290px; max-width: 460px; padding: 9px 34px 9px 10px; border: 1px solid #345064; border-radius: 7px; background: #0d192a; color: #e2edf9; }
+.oi-message { padding: 48px 24px; text-align: center; color: #91a3ba; }
+.error-text { color: #ff9f9f; }
+.oi-summary { display: flex; gap: 36px; padding: 20px 28px 0; }
+.oi-summary span { color: #8da0b7; font-size: 11px; }
+.oi-summary strong { display: block; margin-top: 5px; color: #ecf5ff; font-size: 21px; }
+.oi-summary .positive { color: #75ddc1; }
+.oi-summary .negative { color: #ff9f9f; }
+.oi-chart { padding: 18px 28px 28px; }
+.oi-chart svg { width: 100%; height: 340px; overflow: visible; }
+.oi-axis { stroke: #34455a; stroke-width: 1; }
+.oi-line { fill: none; stroke: #54d4bb; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.oi-point { fill: #0f1d30; stroke: #8ff0dc; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.oi-labels { display: flex; justify-content: space-between; color: #8295ad; font-size: 11px; }

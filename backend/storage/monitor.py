@@ -113,6 +113,49 @@ class MonitorStore:
                     underlying_prices[row["underlying"]] = value["price"]
         return {"activity": activity, "refreshed": refreshed, "underlying_prices": underlying_prices}
 
+    def save_open_interest(self, contracts, snapshots, sample_date, received_at):
+        underlying = {item["instrument_id"]: item["underlying"] for item in contracts}
+        saved = 0
+        with closing(self.database.connect()) as db, db:
+            for item in snapshots:
+                if not isinstance(item, dict):
+                    continue
+                instrument = str(item.get("symbol", "")).strip().upper()
+                try:
+                    value = int(item["open_interest"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if instrument not in underlying or value < 0:
+                    continue
+                quote_time = item.get("quote_time")
+                db.execute(
+                    "INSERT INTO option_open_interest VALUES(?,?,?,?,?,?) ON CONFLICT(instrument,sample_date) DO UPDATE SET "
+                    "open_interest=excluded.open_interest,quote_time=excluded.quote_time,received_at=excluded.received_at",
+                    (instrument, underlying[instrument], sample_date, value, str(quote_time) if quote_time is not None else None, received_at),
+                )
+                saved += 1
+        return saved
+
+    def open_interest_missing(self, instruments, sample_date):
+        identifiers = list(dict.fromkeys(instruments))
+        if not identifiers:
+            return []
+        with closing(self.database.connect()) as db:
+            rows = db.execute("SELECT instrument FROM option_open_interest WHERE sample_date=?", (sample_date,)).fetchall()
+        present = {row[0] for row in rows}
+        return [value for value in identifiers if value not in present]
+
+    def open_interest_options(self, instruments):
+        return sorted(dict.fromkeys(instruments))
+
+    def open_interest_history(self, instrument):
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT instrument,underlying,sample_date,open_interest,quote_time,received_at FROM option_open_interest "
+                "WHERE instrument=? ORDER BY sample_date", (instrument,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def has_ingestion_history(self, asset, instrument):
         with closing(self.database.connect()) as db:
             return db.execute("SELECT 1 FROM tick_ingestion_state WHERE asset_type=? AND instrument=?", (asset, instrument)).fetchone() is not None

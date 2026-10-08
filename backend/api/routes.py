@@ -173,6 +173,24 @@ def market_coverage(request: Request):
     return service(request)._monitor_store.coverage()
 
 
+@router.get("/market/open-interest/options")
+def open_interest_options(request: Request):
+    monitor = service(request)._monitor
+    contracts = monitor.resolved_options() if monitor else service(request).watch_settings().get("option_contracts", [])
+    return {"options": service(request)._monitor_store.open_interest_options(item["instrument_id"] for item in contracts)}
+
+
+@router.get("/market/open-interest/history")
+def open_interest_history(instrument: str, request: Request):
+    monitor = service(request)._monitor
+    contracts = monitor.resolved_options() if monitor else service(request).watch_settings().get("option_contracts", [])
+    watched = {item["instrument_id"] for item in contracts}
+    symbol = instrument.strip().upper()
+    if symbol not in watched:
+        raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "instrument must be a tracked option"})
+    return {"instrument": symbol, "history": service(request)._monitor_store.open_interest_history(symbol)}
+
+
 @router.post("/ingestion/start")
 async def start_ingestion(payload: dict[str, object], request: Request) -> dict[str, object]:
     try:

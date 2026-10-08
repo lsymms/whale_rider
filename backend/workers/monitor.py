@@ -15,7 +15,7 @@ import urllib.request
 
 from backend.adapters.webull.contracts import _contract_items, _choice
 from backend.storage import RuleStore, SqliteOutbox
-from backend.workers.alert_evaluation import PersistentAlertWorker
+from backend.workers.alert_evaluation import PersistentAlertWorker, _new_york_time
 from backend.adapters.telegram import TelegramAdapter
 from backend.workers.delivery import DeliveryWorker
 
@@ -61,7 +61,7 @@ class BackendMonitor:
         self._started = datetime.now(UTC).isoformat()
         # Seed underlying stocks first so a restart catches the newest available
         # stock window before slower option-chain discovery begins.
-        for name, target in (("stock", lambda: self._poll("stock")), ("chains", self._discover), ("options", self._poll_options)):
+        for name, target in (("stock", lambda: self._poll("stock")), ("chains", self._discover), ("options", self._poll_options), ("open-interest", self._collect_open_interest)):
             thread = Thread(target=target, name=f"watch-{name}", daemon=True)
             self._threads.append(thread)
             thread.start()
@@ -301,6 +301,39 @@ class BackendMonitor:
         finally:
             with self._lock:
                 in_flight.discard(identifier)
+
+    def _collect_open_interest(self):
+        """Capture one post-open OI value per watched contract and trading day."""
+        limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+        while not self._stop.is_set():
+            now = _new_york_time(datetime.now(UTC))
+            if now.weekday() >= 5 or (now.hour, now.minute) < (9, 45):
+                self._stop.wait(60)
+                continue
+            contracts = self.resolved_options()
+            sample_date = now.date().isoformat()
+            missing = set(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
+            pending = [item for item in contracts if item["instrument_id"] in missing]
+            if not pending:
+                self._stop.wait(300)
+                continue
+            for start in range(0, len(pending), 50):
+                if not limiter.acquire():
+                    return
+                batch = pending[start:start + 50]
+                try:
+                    response = self.client.get_option_snapshots([item["instrument_id"] for item in batch])
+                    if response.status == 429:
+                        limiter.pause(60)
+                        break
+                    if response.status != 200:
+                        continue
+                    body = response.body
+                    snapshots = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
+                    self.store.save_open_interest(batch, snapshots, sample_date, datetime.now(UTC).isoformat())
+                except Exception:
+                    continue
+            self._stop.wait(300)
 
     def status(self):
         settings = self.store.settings()

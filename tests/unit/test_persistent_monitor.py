@@ -140,6 +140,10 @@ class Client:
         self.calls.append(('option', symbol))
         return HttpResponse(200, {'symbol': symbol, 'result': [tick(symbol)]})
 
+    def get_option_snapshots(self, symbols):
+        self.calls.append(('option-snapshots', tuple(symbols)))
+        return HttpResponse(200, [{'symbol': symbol, 'open_interest': '123', 'quote_time': '1791452700000'} for symbol in symbols])
+
 
 def test_backend_discovers_every_page_polls_options_only_and_applies_changes(tmp_path):
     store = store_at(tmp_path)
@@ -188,8 +192,10 @@ def test_history_requests_use_verified_maximums_and_v3():
     client = WebullClient(WebullCredentials('production', 'key', 'secret', 'token'), transport=lambda request: calls.append(request) or HttpResponse(200, {}))
     client.get_stock_ticks('AAPL')
     client.get_option_ticks('AAPL261218C00300000')
+    client.get_option_snapshots(['AAPL261218C00300000', 'AAPL261218P00300000'])
     assert 'count=1000' in calls[0].path and 'symbol=AAPL' in calls[0].path
     assert 'count=1200' in calls[1].path and 'symbol=AAPL261218C00300000' in calls[1].path
+    assert 'symbols=AAPL261218C00300000,AAPL261218P00300000' in calls[2].path
     assert all(c.headers['x-version'] == 'v3' for c in calls)
     assert tick_items({'result': [tick('x')]}) == [tick('x')]
 
@@ -228,6 +234,16 @@ def test_option_polling_state_uses_persisted_activity_refresh_and_latest_stock_p
     assert state['activity']['GME-C']['count'] == 2
     assert state['refreshed']['GME-C'] == '2026-10-08T15:00:00+00:00'
     assert state['underlying_prices']['GME'] == '24.64'
+
+
+def test_daily_open_interest_is_persisted_once_per_contract_and_date(tmp_path):
+    store = store_at(tmp_path)
+    contract = {'instrument_id': 'GME261002C00025000', 'underlying': 'GME'}
+    assert store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '120', 'quote_time': '1'}], '2026-10-08', '2026-10-08T13:45:00+00:00') == 1
+    assert store.open_interest_missing([contract['instrument_id']], '2026-10-08') == []
+    store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '125', 'quote_time': '2'}], '2026-10-08', '2026-10-08T14:45:00+00:00')
+    history = store.open_interest_history(contract['instrument_id'])
+    assert len(history) == 1 and history[0]['open_interest'] == 125 and history[0]['quote_time'] == '2'
 
 
 def test_round_strike_bands_follow_underlying_price():

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BiggestTrades } from "./BiggestTrades";
+import { OpenInterest } from "./OpenInterest";
 import {
   loadLocalApiStatus,
   localApi,
@@ -22,10 +23,10 @@ import { capabilityRows } from "./capabilityView";
 import { feedRows, ingestionRows } from "./ingestionView";
 import { mockDashboard, type ConnectionStatus, type FlowEvent } from "./mock";
 
-type Page = "Overview" | "Alert rules" | "Alert log" | "Positions" | "Suggestions" | "History" | "Settings";
+type Page = "Overview" | "Open interest" | "Alert rules" | "Alert log" | "Positions" | "Suggestions" | "History" | "Settings";
 type Notice = { tone: "good" | "warn" | "bad"; text: string } | null;
 
-const pages: Page[] = ["Overview", "Alert rules", "Alert log", "Positions", "Suggestions", "History", "Settings"];
+const pages: Page[] = ["Overview", "Open interest", "Alert rules", "Alert log", "Positions", "Suggestions", "History", "Settings"];
 const accountId = "demo";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The local API request failed.";
 
@@ -644,7 +645,7 @@ export function App() {
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
   const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
   const notify = (value: Notice) => { if (notificationsEnabled) pushNotice(value); };
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Alert log" ? <AlertLog /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={async (value) => { try { await localApi.saveNotificationSettings(value); setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); pushNotice({ tone: "good", text: `Telegram alert notifications ${value ? "enabled" : "disabled"}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Open interest" ? <OpenInterest /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Alert log" ? <AlertLog /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={async (value) => { try { await localApi.saveNotificationSettings(value); setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); pushNotice({ tone: "good", text: `Telegram alert notifications ${value ? "enabled" : "disabled"}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
 
   return (
     <div className="app-shell">

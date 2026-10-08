@@ -154,6 +154,7 @@ export interface WatchSettings { stock_symbols: string[]; option_contracts: Opti
 export interface OptionContractChoice { instrument_id: string; underlying: string; expiry: string | null; right: string | null; strike: string | null }
 export interface AlertRuleView { rule_id: string; revision: number; state: string; paused_until: string | null; rule: Record<string, unknown> }
 export interface NotificationHistoryItem { notification_id: string; kind: string; destination_id: string; text: string; created_at: string; state: string; attempts: number; external_message_id: string | null; last_error: string | null }
+export interface OpenInterestPoint { instrument: string; underlying: string; sample_date: string; open_interest: number; quote_time: string | null; received_at: string }
 
 async function requestJson<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: object, fetcher: FetchLike = fetch, base = localApiBase()): Promise<T> {
   const response = await fetcher(`${base}${path}`, { method, credentials: "same-origin", headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -191,6 +192,8 @@ export const localApi = {
   notificationSettings: () => requestJson<{ enabled: boolean }>("/notifications/settings", "GET"),
   saveNotificationSettings: (enabled: boolean) => requestJson<{ enabled: boolean }>("/notifications/settings", "PUT", { enabled }),
   notificationHistory: () => requestJson<NotificationHistoryItem[]>("/notifications/history", "GET"),
+  openInterestOptions: () => requestJson<{ options: string[] }>("/market/open-interest/options", "GET"),
+  openInterestHistory: (instrument: string) => requestJson<{ instrument: string; history: OpenInterestPoint[] }>(`/market/open-interest/history?instrument=${encodeURIComponent(instrument)}`, "GET"),
   listRules: () => requestJson<AlertRuleView[]>("/rules", "GET"),
   createRule: (body: object) => requestJson<AlertRuleView>("/rules", "POST", body),
   reviseRule: (ruleId: string, revision: number, body: object) => reviseRule<AlertRuleView>(ruleId, revision, body),

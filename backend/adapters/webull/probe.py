@@ -159,6 +159,16 @@ class WebullClient:
             f"/market-data/options/ticks/list?symbol={symbol}&category=US_OPTION&count=1200", version="v3"
         ))
 
+    def get_option_snapshots(self, instrument_ids) -> HttpResponse:
+        """Read snapshots in bounded batches; callers own endpoint pacing."""
+        symbols = [str(value).strip().upper() for value in instrument_ids]
+        if not symbols or len(symbols) > 50 or any(not _SAFE_OPTION_SYMBOL.fullmatch(value) for value in symbols):
+            raise ValueError("option snapshot requests require 1-50 valid symbols")
+        encoded = urllib.parse.quote(",".join(symbols), safe=",")
+        return self._transport(self._signed_request(
+            f"/market-data/options/snapshots/list?symbols={encoded}&category=US_OPTION", version="v3"
+        ))
+
     def get_stock_ticks(self, symbol: str) -> HttpResponse:
         symbol = urllib.parse.quote(symbol, safe="")
         return self._transport(self._signed_request(
