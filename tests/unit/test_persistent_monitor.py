@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Event
 import time
 
@@ -11,7 +11,7 @@ from backend.config import Settings
 from backend.storage import Database, RuleStore, SqliteOutbox
 from backend.storage.monitor import MonitorStore
 from backend.workers.alert_evaluation import PersistentAlertWorker
-from backend.workers.monitor import BackendMonitor, tick_items
+from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, tick_items
 from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
 
 
@@ -192,6 +192,65 @@ def test_history_requests_use_verified_maximums_and_v3():
     assert 'count=1200' in calls[1].path and 'symbol=AAPL261218C00300000' in calls[1].path
     assert all(c.headers['x-version'] == 'v3' for c in calls)
     assert tick_items({'result': [tick('x')]}) == [tick('x')]
+
+
+def test_option_priority_orders_active_then_round_strikes_then_oldest():
+    now = datetime(2026, 10, 8, 16, tzinfo=UTC)
+    contracts = [
+        {'instrument_id': 'ACTIVE', 'underlying': 'GME', 'strike': '23'},
+        {'instrument_id': 'ROUND', 'underlying': 'GME', 'strike': '25'},
+        {'instrument_id': 'OLD', 'underlying': 'GME', 'strike': '24'},
+    ]
+    state = {
+        'activity': {'ACTIVE': {'count': 100, 'latest': '2026-10-08T15:59:00+00:00'}, 'OLD': {'count': 1, 'latest': '2026-10-01T00:00:00+00:00'}},
+        'refreshed': {}, 'underlying_prices': {'GME': '24.64'},
+    }
+    refreshed = {
+        'ACTIVE': now - timedelta(minutes=2),
+        'ROUND': now - timedelta(minutes=3),
+        'OLD': now - timedelta(minutes=20),
+    }
+    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'ACTIVE'
+    del state['activity']['ACTIVE']
+    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'OLD'
+    state['activity'].clear()
+    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'ROUND'
+
+
+def test_option_polling_state_uses_persisted_activity_refresh_and_latest_stock_price(tmp_path):
+    store = store_at(tmp_path)
+    store.ingest('option', 'GME-C', 'GME', [tick('option-one'), tick('option-two')], metadata={'multiplier': '100'})
+    store.ingest('stock', 'GME', 'GME', [tick('newer', time='1790705206000', price='24.64'), tick('older', time='1790705205000', price='20')])
+    store.record_coverage('option', 'GME-C', {'last_attempt_at': '2026-10-08T15:00:00+00:00'})
+
+    state = store.option_polling_state(['GME-C'])
+
+    assert state['activity']['GME-C']['count'] == 2
+    assert state['refreshed']['GME-C'] == '2026-10-08T15:00:00+00:00'
+    assert state['underlying_prices']['GME'] == '24.64'
+
+
+def test_round_strike_bands_follow_underlying_price():
+    contract = lambda strike: {'strike': str(strike), 'metadata': {}}
+    assert _round_near_money(contract(5), '8')
+    assert _round_near_money(contract(25), '24.64')
+    assert not _round_near_money(contract(24), '24.64')
+    assert _round_near_money(contract(120), '125')
+    assert not _round_near_money(contract(125), '125')
+    assert not _round_near_money(contract(25), '100')  # outside the 50% band
+
+
+def test_sliding_window_limiter_blocks_requests_beyond_internal_cap():
+    stop = Event()
+    limiter = SlidingWindowLimiter(2, 60, stop)
+    assert limiter.acquire() and limiter.acquire()
+    completed = Event()
+    thread = __import__('threading').Thread(target=lambda: (limiter.acquire(), completed.set()))
+    thread.start()
+    assert not completed.wait(.05)
+    stop.set()
+    thread.join(1)
+    assert completed.is_set()
 
 
 @pytest.mark.parametrize('asset,instrument', [('stock', 'AAPL'), ('option', 'AAPL261218C00300000')])

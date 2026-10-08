@@ -78,6 +78,41 @@ class MonitorStore:
         with closing(self.database.connect()) as db, db:
             db.execute("INSERT INTO monitor_coverage VALUES(?,?,?) ON CONFLICT(asset_type,instrument) DO UPDATE SET value_json=excluded.value_json", (asset, instrument, json.dumps(value)))
 
+    def option_polling_state(self, instruments):
+        """Return persisted activity, refresh, and underlying-price inputs for polling priority."""
+        identifiers = list(dict.fromkeys(instruments))
+        if not identifiers:
+            return {"activity": {}, "refreshed": {}, "underlying_prices": {}}
+        with closing(self.database.connect()) as db:
+            db.execute("CREATE TEMP TABLE polling_scope(instrument TEXT PRIMARY KEY)")
+            db.executemany("INSERT INTO polling_scope VALUES(?)", [(value,) for value in identifiers])
+            activity = {
+                row["instrument"]: {"count": row["trade_count"], "latest": row["latest"]}
+                for row in db.execute(
+                    "SELECT instrument,COUNT(*) trade_count,MAX(event_time) latest FROM watched_ticks "
+                    "WHERE asset_type='option' AND datetime(event_time) >= datetime('now','-30 days') "
+                    "AND instrument IN (SELECT instrument FROM polling_scope) GROUP BY instrument"
+                )
+            }
+            refreshed = {}
+            for row in db.execute(
+                "SELECT instrument,value_json FROM monitor_coverage WHERE asset_type='option' "
+                "AND instrument IN (SELECT instrument FROM polling_scope)"
+            ):
+                value = json.loads(row["value_json"])
+                if value.get("last_attempt_at"):
+                    refreshed[row["instrument"]] = value["last_attempt_at"]
+            underlying_prices = {}
+            for row in db.execute(
+                "SELECT underlying,record_json FROM (SELECT underlying,record_json,"
+                "ROW_NUMBER() OVER (PARTITION BY underlying ORDER BY datetime(event_time) DESC,id DESC) position "
+                "FROM watched_ticks WHERE asset_type='stock') WHERE position=1"
+            ):
+                value = json.loads(row["record_json"])
+                if value.get("price") is not None:
+                    underlying_prices[row["underlying"]] = value["price"]
+        return {"activity": activity, "refreshed": refreshed, "underlying_prices": underlying_prices}
+
     def has_ingestion_history(self, asset, instrument):
         with closing(self.database.connect()) as db:
             return db.execute("SELECT 1 FROM tick_ingestion_state WHERE asset_type=? AND instrument=?", (asset, instrument)).fetchone() is not None
