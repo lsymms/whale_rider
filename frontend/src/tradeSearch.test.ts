@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appliedTradeFilters } from "./BiggestTrades";
+import { appliedTradeFilters, tradeRetrievalTiming } from "./BiggestTrades";
 import { localApi, tradeQueryString, type FetchLike } from "./api";
 
 describe("trade search", () => {
@@ -35,5 +35,11 @@ describe("trade search", () => {
     expect(() => appliedTradeFilters({ min_notional: "Infinity" })).toThrow();
     expect(() => appliedTradeFilters({ observed_from: "bad date" })).toThrow();
     expect(() => appliedTradeFilters({ observed_from: "2026-09-30T00:00:00Z", observed_to: "2026-09-29T00:00:00Z" })).toThrow();
+  });
+
+  it("calculates and formats observed-to-retrieved delay", () => {
+    expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:27.978Z", received_at: "2026-10-08T16:49:28.943Z" })).toMatchObject({ delayMilliseconds: 120965, delay: "2m 1.0s" });
+    expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:27.978Z", received_at: null }).delay).toBe("Unavailable");
+    expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:28.000Z", received_at: "2026-10-08T16:47:27.500Z" }).delay).toContain("clock skew");
   });
 });

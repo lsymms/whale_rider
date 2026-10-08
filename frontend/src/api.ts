@@ -130,7 +130,7 @@ export interface BiggestTrade {
   feed_metadata?: Record<string, unknown>;
   contract_metadata?: Record<string, unknown>;
   id: string; ticker: string; instrument: string; asset_type: "stock" | "option";
-  quantity: string | null; price: string | null; notional: string | null; observed_at: string; source_mode: string;
+  quantity: string | null; price: string | null; notional: string | null; observed_at: string; received_at?: string | null; source_mode: string;
 }
 export interface BiggestTradesResponse { watched_tickers: string[]; ticker: string | null; asset_type: "stock" | "option" | null; trades: BiggestTrade[]; page?: number; page_size?: number; total?: number; total_pages?: number }
 export interface TradeFilters {
