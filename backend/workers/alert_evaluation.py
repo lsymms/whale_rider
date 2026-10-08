@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 import os
 import re
@@ -119,11 +119,14 @@ def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: Aler
     quantity = format(event.quantity or Decimal("0"), "f")
     price = format(event.price or Decimal("0"), "f")
     notional = format(outcome.notional or Decimal("0"), "f")
+    observed = _new_york_time(event.event_time)
+    observed_text = f"{observed.strftime('%b')} {observed.day}, {observed.year} at {observed.strftime('%I:%M:%S %p').lstrip('0')} {observed.tzname()}"
     instrument_lines = (event.underlying,) if event.asset_type == "stock" else (_option_description(event.instrument_id, event.underlying), f"Option ticker: {event.instrument_id}")
     return "\n".join((
         f"WR-{event.offset or 0} | {stored.payload['template']} | {event.asset_type.upper()} EXECUTION",
         *instrument_lines,
         f"{quantity} {event.quantity_unit} x ${price} = ${notional}",
+        f"Observed: {observed_text}",
         f"Rule {stored.rule_id} v{stored.revision} | source {event.provenance.source_mode.value}",
         "Observed execution; intent unknown. Review in the local app.",
     ))
@@ -138,3 +141,14 @@ def _option_description(instrument_id: str, underlying: str) -> str:
     strike = Decimal(match.group(3)) / Decimal("1000")
     strike_text = format(strike.normalize(), "f")
     return f"{underlying} ${strike_text} {option_type} - expires {expiry.strftime('%b')} {expiry.day}, {expiry.year}"
+
+
+def _new_york_time(value: datetime) -> datetime:
+    """Convert UTC to US Eastern using the post-2007 federal DST rules."""
+    utc = value.astimezone(UTC)
+    second_sunday = 8 + (6 - datetime(utc.year, 3, 8).weekday()) % 7
+    first_sunday = 1 + (6 - datetime(utc.year, 11, 1).weekday()) % 7
+    daylight_start = datetime(utc.year, 3, second_sunday, 7, tzinfo=UTC)
+    daylight_end = datetime(utc.year, 11, first_sunday, 6, tzinfo=UTC)
+    eastern = timezone(timedelta(hours=-4), "EDT") if daylight_start <= utc < daylight_end else timezone(timedelta(hours=-5), "EST")
+    return utc.astimezone(eastern)

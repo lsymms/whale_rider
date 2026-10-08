@@ -5,7 +5,7 @@ from backend.adapters.telegram import TelegramAdapter
 from backend.domain.market import Journal, Provenance, SourceMode, normalize_execution
 from backend.domain.notifications import DeliveryState
 from backend.storage import Database, RuleStore, SqliteOutbox
-from backend.workers.alert_evaluation import PersistentAlertWorker
+from backend.workers.alert_evaluation import PersistentAlertWorker, _new_york_time
 from backend.workers.delivery import DeliveryWorker
 
 
@@ -43,6 +43,7 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     assert result[0].notification is not None
     assert "GME $5 Call - expires Oct 2, 2026" in result[0].notification.text
     assert "Option ticker: GME261002C00005000" in result[0].notification.text
+    assert "Observed: Sep 15, 2026 at 10:30:00 AM EDT" in result[0].notification.text
 
 
 def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delivery(tmp_path: Path) -> None:
@@ -55,6 +56,7 @@ def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delive
     first = worker.process_replay(journal, now=NOW)
     assert first[0].notification is not None and first[0].notification.state is DeliveryState.PENDING
     assert "intent unknown" in first[0].notification.text
+    assert "Observed: Sep 15, 2026 at 10:30:00 AM EDT" in first[0].notification.text
     second = worker.process_event(appended, now=NOW + timedelta(seconds=1))
     assert second[0].notification is None and second[0].outcome is not None and second[0].outcome.code.value == "duplicate"
     restarted = PersistentAlertWorker(RuleStore(db), outbox)
@@ -63,6 +65,13 @@ def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delive
     assert replayed_after_restart[0].notification.notification_id == first[0].notification.notification_id
     assert outbox.lease_next(NOW) is not None
     assert outbox.lease_next(NOW) is None
+
+
+def test_new_york_observed_time_uses_est_and_edt() -> None:
+    winter = _new_york_time(datetime(2026, 1, 15, 15, 0, tzinfo=timezone.utc))
+    summer = _new_york_time(datetime(2026, 7, 15, 15, 0, tzinfo=timezone.utc))
+    assert (winter.hour, winter.tzname()) == (10, "EST")
+    assert (summer.hour, summer.tzname()) == (11, "EDT")
 
 
 def test_offline_fake_telegram_delivery_retries_then_sends(tmp_path: Path) -> None:
