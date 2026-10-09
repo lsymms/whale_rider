@@ -158,7 +158,7 @@ def _rule_details(stored: StoredRule) -> str:
 
 
 def _money(value: Decimal) -> str:
-    return f"${value.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):,.3f}"
+    return f"${value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,.2f}"
 
 
 def _plain_number(value: Decimal) -> str:
@@ -183,9 +183,9 @@ def render_test_alert(retrieved_at: datetime) -> str:
     observed = _new_york_time(retrieved_at - timedelta(seconds=1, milliseconds=234))
     return "\n".join((
         "Rule: Whale Rider notification test",
-        "Details: Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.000",
+        "Details: Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.00",
         "Ticker: GME $25 Call expiring 10/09/2026",
-        "Volume × price: 10,000 × $25.000 = $250,000.000",
+        "Volume × price: 10,000 × $25.00 = $250,000.00",
         f"Observed: {_timestamp(observed)}",
         f"Retrieved: {_timestamp(retrieved)}",
         f"Observed-to-retrieved delay: {_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234)))}",
