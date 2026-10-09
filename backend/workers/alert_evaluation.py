@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import os
 import re
 from uuid import NAMESPACE_URL, uuid5
@@ -116,19 +116,22 @@ def to_alert_event(event: NormalizedMarketEvent) -> MarketEvent:
 
 
 def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: AlertOutcome) -> str:
-    quantity = format(event.quantity or Decimal("0"), "f")
-    price = format(event.price or Decimal("0"), "f")
-    notional = format(outcome.notional or Decimal("0"), "f")
+    quantity = _plain_number(event.quantity or Decimal("0"))
+    price = _money(event.price or Decimal("0"))
+    notional = _money(outcome.notional or Decimal("0"))
     observed = _new_york_time(event.event_time)
-    observed_text = f"{observed.strftime('%b')} {observed.day}, {observed.year} at {observed.strftime('%I:%M:%S %p').lstrip('0')} {observed.tzname()}"
-    instrument_lines = (event.underlying,) if event.asset_type == "stock" else (_option_description(event.instrument_id, event.underlying), f"Option ticker: {event.instrument_id}")
+    retrieved = _new_york_time(event.provenance.received_at)
+    observed_text = _timestamp(observed)
+    retrieved_text = _timestamp(retrieved)
+    ticker = event.underlying if event.asset_type == "stock" else _option_description(event.instrument_id, event.underlying)
     return "\n".join((
-        f"WR-{event.offset or 0} | {stored.payload['template']} | {event.asset_type.upper()} EXECUTION",
-        *instrument_lines,
-        f"{quantity} {event.quantity_unit} x ${price} = ${notional}",
+        f"Rule: {stored.rule_id}",
+        f"Details: {_rule_details(stored)}",
+        f"Ticker: {ticker}",
+        f"Volume × price: {quantity} × {price} = {notional}",
         f"Observed: {observed_text}",
-        f"Rule {stored.rule_id} v{stored.revision} | source {event.provenance.source_mode.value}",
-        "Observed execution; intent unknown. Review in the local app.",
+        f"Retrieved: {retrieved_text}",
+        f"Observed-to-retrieved delay: {_duration(event.provenance.received_at - event.event_time)}",
     ))
 
 
@@ -140,7 +143,38 @@ def _option_description(instrument_id: str, underlying: str) -> str:
     option_type = "Call" if match.group(2) == "C" else "Put"
     strike = Decimal(match.group(3)) / Decimal("1000")
     strike_text = format(strike.normalize(), "f")
-    return f"{underlying} ${strike_text} {option_type} - expires {expiry.strftime('%b')} {expiry.day}, {expiry.year}"
+    return f"{underlying} ${strike_text} {option_type} expiring {expiry.strftime('%m/%d/%Y')}"
+
+
+def _rule_details(stored: StoredRule) -> str:
+    value = stored.payload
+    template = "Single trade threshold" if value.get("template") == "A01" else "1-minute aggregate" if value.get("template") == "A03" else str(value.get("template", "Rule"))
+    asset = "Options" if value.get("asset_type") == "option" else "Stocks"
+    universe = ", ".join(str(item) for item in value.get("universe", [])) or "all watched instruments"
+    details = f"{template} · {asset} · {universe} · volume ≥ {_plain_number(Decimal(str(value['minimum_quantity'])))} · notional ≥ {_money(Decimal(str(value['minimum_notional'])))}"
+    if value.get("template") == "A03":
+        details += f" · {value.get('rolling_window_seconds', 60)}s window"
+    return details
+
+
+def _money(value: Decimal) -> str:
+    return f"${value.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):,.3f}"
+
+
+def _plain_number(value: Decimal) -> str:
+    return f"{value.normalize():,f}"
+
+
+def _timestamp(value: datetime) -> str:
+    return f"{value.strftime('%m/%d/%Y %I:%M:%S.%f')[:-3]} {value.strftime('%p')} {value.tzname()}"
+
+
+def _duration(value: timedelta) -> str:
+    milliseconds = round(value.total_seconds() * 1000)
+    sign = "-" if milliseconds < 0 else ""
+    minutes, remainder = divmod(abs(milliseconds), 60_000)
+    seconds = remainder / 1000
+    return f"{sign}{minutes}m {seconds:.3f}s" if minutes else f"{sign}{seconds:.3f}s"
 
 
 def _new_york_time(value: datetime) -> datetime:

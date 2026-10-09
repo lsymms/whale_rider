@@ -91,7 +91,9 @@ def test_storage_receipts_allow_a03_to_aggregate_distinct_webull_http_ticks(tmp_
 
     history = SqliteOutbox(store.database).history()
     assert len(history) == 1
-    assert 'Rule gme-whale-stock' in history[0].text
+    assert 'Rule: gme-whale-stock' in history[0].text
+    assert 'Details: 1-minute aggregate' in history[0].text
+    assert 'Observed-to-retrieved delay:' in history[0].text
 
 
 def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):

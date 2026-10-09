@@ -31,19 +31,24 @@ def rule() -> dict[str, object]:
 
 def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) -> None:
     db = database(tmp_path)
+    retrieved = NOW + timedelta(seconds=61, milliseconds=234)
     option_rule = {**rule(), "asset_type": "option", "universe": ["GME"], "minimum_quantity": "5", "minimum_notional": "1"}
     RuleStore(db).create("gme-option", option_rule)
     event = normalize_execution(
         {"instrument_id": "GME261002C00005000", "underlying": "GME", "asset_type": "option", "event_time": NOW.isoformat(), "quantity": "5", "price": "10", "price_multiplier": "100"},
-        Provenance("fixture", SourceMode.REPLAY, NOW, NOW, "option-hash", "option-trade-1", True),
+        Provenance("fixture", SourceMode.REPLAY, retrieved, retrieved, "option-hash", "option-trade-1", True),
     )
 
-    result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=NOW)
+    result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=retrieved)
 
     assert result[0].notification is not None
-    assert "GME $5 Call - expires Oct 2, 2026" in result[0].notification.text
-    assert "Option ticker: GME261002C00005000" in result[0].notification.text
-    assert "Observed: Sep 15, 2026 at 10:30:00 AM EDT" in result[0].notification.text
+    assert "Rule: gme-option" in result[0].notification.text
+    assert "Details: Single trade threshold · Options · GME · volume ≥ 5 · notional ≥ $1.000" in result[0].notification.text
+    assert "Ticker: GME $5 Call expiring 10/02/2026" in result[0].notification.text
+    assert "Volume × price: 5 × $10.000 = $5,000.000" in result[0].notification.text
+    assert "Observed: 09/15/2026 10:30:00.000 AM EDT" in result[0].notification.text
+    assert "Retrieved: 09/15/2026 10:31:01.234 AM EDT" in result[0].notification.text
+    assert "Observed-to-retrieved delay: 1m 1.234s" in result[0].notification.text
 
 
 def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delivery(tmp_path: Path) -> None:
@@ -55,8 +60,9 @@ def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delive
     _, appended = journal.append(stock_event())
     first = worker.process_replay(journal, now=NOW)
     assert first[0].notification is not None and first[0].notification.state is DeliveryState.PENDING
-    assert "intent unknown" in first[0].notification.text
-    assert "Observed: Sep 15, 2026 at 10:30:00 AM EDT" in first[0].notification.text
+    assert "Rule: large-nvda" in first[0].notification.text
+    assert "Ticker: NVDA" in first[0].notification.text
+    assert "Volume × price: 10,000 × $100.000 = $1,000,000.000" in first[0].notification.text
     second = worker.process_event(appended, now=NOW + timedelta(seconds=1))
     assert second[0].notification is None and second[0].outcome is not None and second[0].outcome.code.value == "duplicate"
     restarted = PersistentAlertWorker(RuleStore(db), outbox)
