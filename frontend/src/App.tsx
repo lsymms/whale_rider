@@ -401,6 +401,7 @@ function History({ items }: { items: string[] }) {
 
 function Settings({ notificationsEnabled, setNotificationsEnabled, testNotification }: { notificationsEnabled: boolean; setNotificationsEnabled: (value: boolean) => void; testNotification: () => void | Promise<void> }) {
   const [running, setRunning] = useState(false);
+  const [oiTopMovers, setOiTopMovers] = useState(5);
   const [probe, setProbe] = useState<CapabilityProbeReport | null>(null);
   const [ingestion, setIngestion] = useState<IngestionStatus | null>(null);
   const [ingestionBusy, setIngestionBusy] = useState(false);
@@ -424,6 +425,13 @@ function Settings({ notificationsEnabled, setNotificationsEnabled, testNotificat
   const [contracts, setContracts] = useState<OptionContractInput[]>([]);
   const [message, setMessage] = useState<Notice>(null);
   useEffect(() => { if (!message) return; const timer = window.setTimeout(() => setMessage(null), 10000); return () => window.clearTimeout(timer); }, [message]);
+  useEffect(() => { let active = true; void localApi.notificationSettings().then((value) => { if (active) setOiTopMovers(value.oi_top_movers); }).catch((error) => { if (active) setMessage({ tone: "bad", text: errorText(error) }); }); return () => { active = false; }; }, []);
+
+  async function saveOiTopMovers(value: number) {
+    if (!Number.isInteger(value) || value < 1 || value > 10) { setMessage({ tone: "warn", text: "OI top movers must be between 1 and 10." }); return; }
+    try { const saved = await localApi.saveNotificationSettings(notificationsEnabled, value); setOiTopMovers(saved.oi_top_movers); setMessage({ tone: "good", text: `Daily OI summaries will include up to ${saved.oi_top_movers} gainers and ${saved.oi_top_movers} decliners.` }); }
+    catch (error) { setMessage({ tone: "bad", text: errorText(error) }); }
+  }
 
   async function runProbe() {
     setRunning(true);
@@ -621,7 +629,7 @@ function Settings({ notificationsEnabled, setNotificationsEnabled, testNotificat
         <p className="muted-copy">Last updated: {catalogUpdatedAt ? new Date(catalogUpdatedAt).toLocaleString() : "Not loaded yet"}</p>
         <div className="action-row"><button className="quiet" type="button" onClick={() => void refreshCatalog()} disabled={catalogBusy}>{catalogBusy ? "Updating catalog..." : "Update instrument catalog"}</button></div>
       </article>
-      <article className="card padded-card"><h2>Notifications</h2><p>Control floating in-app notifications. They dismiss automatically after 10 seconds, or use the close button.</p><div className="action-row"><label className="notification-setting"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => setNotificationsEnabled(event.target.checked)} /> Enable notifications</label><button className="quiet" type="button" onClick={testNotification}>Test notification</button></div></article>
+      <article className="card padded-card"><h2>Notifications</h2><p>Control Telegram alert delivery and the daily open-interest summary.</p><div className="action-row"><label className="notification-setting"><input type="checkbox" checked={notificationsEnabled} onChange={(event) => setNotificationsEnabled(event.target.checked)} /> Enable notifications</label><label className="notification-setting">OI movers per direction <input type="number" min="1" max="10" step="1" value={oiTopMovers} onChange={(event) => setOiTopMovers(Number(event.target.value))} onBlur={() => void saveOiTopMovers(oiTopMovers)} /></label><button className="quiet" type="button" onClick={testNotification}>Test notification</button></div><p className="muted-copy">After the daily OI update completes, Telegram receives up to this many positive movers and this many negative movers, ranked by estimated notional change.</p></article>
       <article className="card padded-card"><h2>Manual trading policy</h2><p>Whale Rider does not submit, preview, cancel, or modify broker orders.</p></article>
     </section>
   );

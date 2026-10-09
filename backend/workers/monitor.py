@@ -1,12 +1,13 @@
 """Backend-owned watch discovery, startup history, and continuously paced ingestion."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 from math import ceil, floor
 from threading import Event, Lock, RLock, Thread
+from uuid import NAMESPACE_URL, uuid5
 import json
 import os
 import time
@@ -15,8 +16,9 @@ import urllib.request
 
 from backend.adapters.webull.contracts import _contract_items, _choice
 from backend.storage import RuleStore, SqliteOutbox
-from backend.workers.alert_evaluation import PersistentAlertWorker, _new_york_time
+from backend.workers.alert_evaluation import PersistentAlertWorker, _money, _new_york_time, _option_description
 from backend.adapters.telegram import TelegramAdapter
+from backend.domain.notifications import DeliveryKind, Notification
 from backend.workers.delivery import DeliveryWorker
 
 
@@ -34,7 +36,7 @@ def tick_items(body):
 
 
 class BackendMonitor:
-    def __init__(self, store, client=None, interval=1.3, notifications_enabled=None):
+    def __init__(self, store, client=None, interval=1.3, notifications_enabled=None, oi_top_movers=None):
         self.store, self.client, self.interval = store, client, interval
         self._stop = Event()
         self._lock = RLock()
@@ -49,11 +51,15 @@ class BackendMonitor:
         self._option_workers = 6
         self._option_limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
         self._oi_collection_lock = Lock()
+        self._oi_snapshot_cache = {}
         outbox = SqliteOutbox(store.database)
+        self._outbox = outbox
         self._alert_worker = PersistentAlertWorker(RuleStore(store.database), outbox)
         self._notifications_enabled = notifications_enabled or (lambda: False)
+        self._oi_top_movers = oi_top_movers or (lambda: 5)
         token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
         chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        self._notification_destination = chat_id
         self._delivery_worker = DeliveryWorker(outbox, TelegramAdapter(self._telegram_transport(token), test_destination_id=chat_id, test_delivery_enabled=True, live_delivery_enabled=True)) if token and chat_id else None
 
     def start(self):
@@ -354,6 +360,8 @@ class BackendMonitor:
     def collect_open_interest(self, sample_date):
         """Collect missing daily values on the backend that owns the database."""
         with self._oi_collection_lock:
+            self._oi_snapshot_cache = {sample_date: self._oi_snapshot_cache.get(sample_date, {})}
+            snapshot_cache = self._oi_snapshot_cache[sample_date]
             contracts = self.resolved_options()
             missing = set(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
             pending = [item for item in contracts if item["instrument_id"] in missing]
@@ -375,11 +383,27 @@ class BackendMonitor:
                         continue
                     body = response.body
                     snapshots = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
+                    for item in snapshots:
+                        if isinstance(item, dict) and item.get("symbol"):
+                            snapshot_cache[str(item["symbol"]).strip().upper()] = item
                     saved += self.store.save_open_interest(batch, snapshots, sample_date, datetime.now(UTC).isoformat())
                 except Exception:
                     failures += 1
             remaining = len(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
-            return {"sample_date": sample_date, "requested": len(pending), "saved": saved, "remaining": remaining, "failed_batches": failures}
+            queued = False
+            today = _new_york_time(datetime.now(UTC)).date().isoformat()
+            if remaining == 0 and sample_date == today and self._notification_destination and snapshot_cache:
+                movers = open_interest_movers(contracts, list(snapshot_cache.values()), self.store.open_interest_catalog(contracts), self._oi_top_movers())
+                now = datetime.now(UTC)
+                notice = Notification(
+                    notification_id=str(uuid5(NAMESPACE_URL, f"oi-summary:{sample_date}")),
+                    idempotency_key=f"oi-summary:{sample_date}", kind=DeliveryKind.ALERT,
+                    destination_id=self._notification_destination, text=render_open_interest_movers(sample_date, movers),
+                    created_at=now, expires_at=now + timedelta(hours=12),
+                )
+                queued = self._outbox.enqueue(notice).state.value == "pending"
+                self._oi_snapshot_cache.pop(sample_date, None)
+            return {"sample_date": sample_date, "requested": len(pending), "saved": saved, "remaining": remaining, "failed_batches": failures, "notification_queued": queued}
 
     def status(self):
         settings = self.store.settings()
@@ -473,3 +497,42 @@ def _round_near_money(contract, underlying_price):
         return False
     increment = Decimal("1") if price <= 10 else Decimal("5") if price <= 100 else Decimal(floor(price / 100) * 10)
     return increment > 0 and strike % increment == 0
+
+
+def open_interest_movers(contracts, snapshots, catalog, limit=5):
+    """Rank positive and negative daily OI changes with snapshot-mid estimates."""
+    contracts_by_id = {item["instrument_id"]: item for item in contracts}
+    changes = {item["instrument"]: item.get("open_interest_change") for item in catalog}
+    movers = []
+    for snapshot in snapshots:
+        instrument = str(snapshot.get("symbol", "")).strip().upper()
+        if instrument not in contracts_by_id or changes.get(instrument) in (None, 0):
+            continue
+        try:
+            bid, ask = Decimal(str(snapshot["bid"])), Decimal(str(snapshot["ask"]))
+            change = int(changes[instrument])
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            continue
+        if bid < 0 or ask <= 0 or bid > ask:
+            continue
+        midpoint = (bid + ask) / 2
+        estimated_notional = Decimal(change) * midpoint * Decimal("100")
+        contract = contracts_by_id[instrument]
+        movers.append({"instrument": instrument, "underlying": contract["underlying"], "change": change,
+                       "midpoint": midpoint, "estimated_notional": estimated_notional})
+    positive = sorted((item for item in movers if item["change"] > 0), key=lambda item: item["estimated_notional"], reverse=True)[:limit]
+    negative = sorted((item for item in movers if item["change"] < 0), key=lambda item: item["estimated_notional"])[:limit]
+    return positive + negative
+
+
+def render_open_interest_movers(sample_date, movers):
+    lines = [f"Open interest top movers — {sample_date}", "Estimated notional = OI change × current midpoint × 100"]
+    if not movers:
+        return "\n".join((*lines, "No comparable contracts with a valid current bid/ask."))
+    for item in movers:
+        sign = "+" if item["change"] > 0 else "-"
+        estimate = _money(abs(item["estimated_notional"]))
+        midpoint = _money(item["midpoint"])
+        description = _option_description(item["instrument"], item["underlying"])
+        lines.append(f"{description}\nOI {item['change']:+,} · est. {sign}{estimate} @ {midpoint} midpoint")
+    return "\n".join(lines)

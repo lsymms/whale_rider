@@ -24,14 +24,19 @@ from .service import LocalApiService, decimal_text, parse_datetime, required_tex
 router = APIRouter(prefix="/api/v1")
 
 @router.get("/notifications/settings")
-async def notification_settings(request: Request) -> dict[str, bool]:
-    return {"enabled": bool(request.app.state.notification_state["enabled"])}
+async def notification_settings(request: Request) -> dict[str, object]:
+    return dict(request.app.state.notification_state)
 
 @router.put("/notifications/settings")
-async def update_notification_settings(payload: dict[str, object], request: Request) -> dict[str, bool]:
-    if not isinstance(payload.get("enabled"), bool):
+async def update_notification_settings(payload: dict[str, object], request: Request) -> dict[str, object]:
+    current = request.app.state.notification_state
+    enabled = payload.get("enabled", current["enabled"])
+    movers = payload.get("oi_top_movers", current["oi_top_movers"])
+    if not isinstance(enabled, bool):
         raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "enabled must be a boolean"})
-    value = MonitorStore(request.app.state.database).save_notification_settings(payload["enabled"])
+    if not isinstance(movers, int) or isinstance(movers, bool) or not 1 <= movers <= 10:
+        raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "oi_top_movers must be an integer from 1 to 10"})
+    value = MonitorStore(request.app.state.database).save_notification_settings(enabled, movers)
     request.app.state.notification_state.update(value)
     return value
 

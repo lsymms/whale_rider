@@ -29,7 +29,7 @@ def create_app(
     configured_ui = os.environ.get("APP_FRONTEND_DIR")
     ui_root = (frontend_dir if frontend_dir is not None else Path(configured_ui) if configured_ui else Path(__file__).resolve().parents[1] / "frontend" / "dist").resolve()
     notification_default = os.environ.get("TELEGRAM_LIVE_DELIVERY_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
-    notification_state = {"enabled": notification_default}
+    notification_state = {"enabled": notification_default, "oi_top_movers": 5}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -46,7 +46,7 @@ def create_app(
             except WebullConfigurationError:
                 pass
         environment = getattr(getattr(client, "credentials", None), "environment", None)
-        monitor = BackendMonitor(store, client, interval=2.6 if environment in {"sandbox", "uat", "test"} else 1.3, notifications_enabled=lambda: notification_state["enabled"])
+        monitor = BackendMonitor(store, client, interval=2.6 if environment in {"sandbox", "uat", "test"} else 1.3, notifications_enabled=lambda: notification_state["enabled"], oi_top_movers=lambda: notification_state["oi_top_movers"])
         # Legacy injected operations remain available for isolated domain tests.
         operations = ingestion_operations
         lifecycle = IngestionLifecycle(operations)

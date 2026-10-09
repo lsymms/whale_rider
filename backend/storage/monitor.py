@@ -59,12 +59,12 @@ class MonitorStore:
         with closing(self.database.connect()) as db:
             row = db.execute("SELECT value_json FROM settings WHERE key='notification_settings'").fetchone()
         if row is None:
-            return {"enabled": bool(default)}
+            return {"enabled": bool(default), "oi_top_movers": 5}
         value = json.loads(row[0])
-        return {"enabled": bool(value.get("enabled", default))}
+        return {"enabled": bool(value.get("enabled", default)), "oi_top_movers": int(value.get("oi_top_movers", 5))}
 
-    def save_notification_settings(self, enabled):
-        value = {"enabled": bool(enabled)}
+    def save_notification_settings(self, enabled, oi_top_movers=5):
+        value = {"enabled": bool(enabled), "oi_top_movers": int(oi_top_movers)}
         with closing(self.database.connect()) as db, db:
             db.execute("INSERT INTO settings(key,value_json) VALUES('notification_settings',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP", (json.dumps(value),))
         return value

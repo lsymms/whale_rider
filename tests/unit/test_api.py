@@ -15,12 +15,16 @@ def test_notification_delivery_setting_updates_backend_worker_state(tmp_path: Pa
     with client(tmp_path) as test_client:
         initial = test_client.get('/api/v1/notifications/settings')
         assert initial.status_code == 200
+        assert initial.json() == {'enabled': True, 'oi_top_movers': 5}
         updated = test_client.put('/api/v1/notifications/settings', json={'enabled': False})
-        assert updated.json() == {'enabled': False}
-        assert test_client.get('/api/v1/notifications/settings').json() == {'enabled': False}
+        assert updated.json() == {'enabled': False, 'oi_top_movers': 5}
+        movers = test_client.put('/api/v1/notifications/settings', json={'oi_top_movers': 8})
+        assert movers.json() == {'enabled': False, 'oi_top_movers': 8}
+        assert test_client.get('/api/v1/notifications/settings').json() == {'enabled': False, 'oi_top_movers': 8}
         assert test_client.put('/api/v1/notifications/settings', json={'enabled': 'no'}).status_code == 422
+        assert test_client.put('/api/v1/notifications/settings', json={'oi_top_movers': 0}).status_code == 422
     with client(tmp_path) as restarted:
-        assert restarted.get('/api/v1/notifications/settings').json() == {'enabled': False}
+        assert restarted.get('/api/v1/notifications/settings').json() == {'enabled': False, 'oi_top_movers': 8}
 
 
 def stock_row(*, review: bool = False) -> dict[str, object]:

@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from threading import Event
 import time
 
@@ -11,7 +12,7 @@ from backend.config import Settings
 from backend.storage import Database, RuleStore, SqliteOutbox
 from backend.storage.monitor import MonitorStore
 from backend.workers.alert_evaluation import PersistentAlertWorker
-from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, tick_items
+from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, open_interest_movers, render_open_interest_movers, tick_items
 from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
 
 
@@ -269,8 +270,33 @@ def test_backend_can_collect_open_interest_for_an_explicit_date(tmp_path):
 
     result = monitor.collect_open_interest('2026-10-08')
 
-    assert result == {'sample_date': '2026-10-08', 'requested': 1, 'saved': 1, 'remaining': 0, 'failed_batches': 0}
+    assert result == {'sample_date': '2026-10-08', 'requested': 1, 'saved': 1, 'remaining': 0, 'failed_batches': 0, 'notification_queued': False}
     assert store.open_interest_history('GME261002C00025000')[0]['open_interest'] == 123
+
+
+def test_oi_movers_rank_positive_and_negative_estimated_notional():
+    contracts = [
+        {'instrument_id': 'GME261009C00025000', 'underlying': 'GME'},
+        {'instrument_id': 'GME261009P00020000', 'underlying': 'GME'},
+        {'instrument_id': 'GME261009C00030000', 'underlying': 'GME'},
+    ]
+    catalog = [
+        {'instrument': contracts[0]['instrument_id'], 'open_interest_change': 100},
+        {'instrument': contracts[1]['instrument_id'], 'open_interest_change': -200},
+        {'instrument': contracts[2]['instrument_id'], 'open_interest_change': 20},
+    ]
+    snapshots = [
+        {'symbol': contracts[0]['instrument_id'], 'bid': '2', 'ask': '4'},
+        {'symbol': contracts[1]['instrument_id'], 'bid': '1', 'ask': '2'},
+        {'symbol': contracts[2]['instrument_id'], 'bid': '10', 'ask': '12'},
+    ]
+    movers = open_interest_movers(contracts, snapshots, catalog, limit=1)
+    assert [item['instrument'] for item in movers] == ['GME261009C00025000', 'GME261009P00020000']
+    assert movers[0]['estimated_notional'] == Decimal('30000')
+    assert movers[1]['estimated_notional'] == Decimal('-30000')
+    text = render_open_interest_movers('2026-10-09', movers)
+    assert 'GME $25 Call expiring 10/09/2026' in text and 'OI +100 · est. +$30,000.00 @ $3.00 midpoint' in text
+    assert 'GME $20 Put expiring 10/09/2026' in text and 'OI -200 · est. -$30,000.00 @ $1.50 midpoint' in text
 
 
 def test_round_strike_bands_follow_underlying_price():
