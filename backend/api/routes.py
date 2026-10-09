@@ -16,6 +16,7 @@ from backend.storage.monitor import MonitorStore
 from backend.domain.alerts.engine import AlertEngine, AlertRule, MarketEvent, RuleTemplate
 from backend.domain.positions import VersionConflict
 from backend.storage import RuleConflict, RuleNotFound, RuleStore, SqliteOutbox
+from backend.workers.alert_evaluation import render_test_alert
 
 from .service import LocalApiService, decimal_text, parse_datetime, required_text, utc_now
 
@@ -40,7 +41,7 @@ async def test_notification() -> dict[str, object]:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         raise HTTPException(status_code=503, detail={"code": "telegram_not_configured", "message": "Telegram bot token and chat ID are not configured."})
-    body = urllib.parse.urlencode({"chat_id": chat_id, "text": "Whale Rider test notification delivered."}).encode()
+    body = urllib.parse.urlencode({"chat_id": chat_id, "text": render_test_alert(utc_now())}).encode()
     request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=10) as response:

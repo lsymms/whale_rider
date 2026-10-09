@@ -177,6 +177,21 @@ def _duration(value: timedelta) -> str:
     return f"{sign}{minutes}m {seconds:.3f}s" if minutes else f"{sign}{seconds:.3f}s"
 
 
+def render_test_alert(retrieved_at: datetime) -> str:
+    """Build a delivery test that exercises the production alert layout."""
+    retrieved = _new_york_time(retrieved_at)
+    observed = _new_york_time(retrieved_at - timedelta(seconds=1, milliseconds=234))
+    return "\n".join((
+        "Rule: Whale Rider notification test",
+        "Details: Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.000",
+        "Ticker: GME $25 Call expiring 10/09/2026",
+        "Volume × price: 10,000 × $25.000 = $250,000.000",
+        f"Observed: {_timestamp(observed)}",
+        f"Retrieved: {_timestamp(retrieved)}",
+        f"Observed-to-retrieved delay: {_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234)))}",
+    ))
+
+
 def _new_york_time(value: datetime) -> datetime:
     """Convert UTC to US Eastern using the post-2007 federal DST rules."""
     utc = value.astimezone(UTC)

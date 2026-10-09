@@ -5,7 +5,7 @@ from backend.adapters.telegram import TelegramAdapter
 from backend.domain.market import Journal, Provenance, SourceMode, normalize_execution
 from backend.domain.notifications import DeliveryState
 from backend.storage import Database, RuleStore, SqliteOutbox
-from backend.workers.alert_evaluation import PersistentAlertWorker, _new_york_time
+from backend.workers.alert_evaluation import PersistentAlertWorker, _new_york_time, render_test_alert
 from backend.workers.delivery import DeliveryWorker
 
 
@@ -78,6 +78,17 @@ def test_new_york_observed_time_uses_est_and_edt() -> None:
     summer = _new_york_time(datetime(2026, 7, 15, 15, 0, tzinfo=timezone.utc))
     assert (winter.hour, winter.tzname()) == (10, "EST")
     assert (summer.hour, summer.tzname()) == (11, "EDT")
+
+
+def test_delivery_test_uses_the_alert_notification_format() -> None:
+    text = render_test_alert(NOW)
+    assert text.splitlines()[:4] == [
+        "Rule: Whale Rider notification test",
+        "Details: Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.000",
+        "Ticker: GME $25 Call expiring 10/09/2026",
+        "Volume × price: 10,000 × $25.000 = $250,000.000",
+    ]
+    assert "Observed-to-retrieved delay: 1.234s" in text
 
 
 def test_offline_fake_telegram_delivery_retries_then_sends(tmp_path: Path) -> None:
