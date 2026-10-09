@@ -177,7 +177,10 @@ def market_coverage(request: Request):
 def open_interest_options(request: Request):
     monitor = service(request)._monitor
     contracts = monitor.resolved_options() if monitor else service(request).watch_settings().get("option_contracts", [])
-    return {"options": service(request)._monitor_store.open_interest_options(item["instrument_id"] for item in contracts)}
+    return {
+        "options": service(request)._monitor_store.open_interest_options(item["instrument_id"] for item in contracts),
+        "contracts": service(request)._monitor_store.open_interest_catalog(contracts),
+    }
 
 
 @router.get("/market/open-interest/history")

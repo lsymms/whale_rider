@@ -154,6 +154,42 @@ class MonitorStore:
         with_history = {row[0] for row in rows}
         return sorted(identifiers, key=lambda value: (value not in with_history, value))
 
+    def open_interest_catalog(self, contracts):
+        """Describe tracked contracts and their change between the latest two samples."""
+        tracked = {item["instrument_id"]: item for item in contracts}
+        history = {}
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT instrument,sample_date,open_interest FROM option_open_interest "
+                "ORDER BY instrument,sample_date DESC"
+            ).fetchall()
+        for row in rows:
+            if row["instrument"] in tracked and len(history.setdefault(row["instrument"], [])) < 2:
+                history[row["instrument"]].append(row)
+        result = []
+        for instrument, contract in tracked.items():
+            samples = history.get(instrument, [])
+            latest = samples[0]["open_interest"] if samples else None
+            previous = samples[1]["open_interest"] if len(samples) > 1 else None
+            expiry, right, strike = contract.get("expiry"), contract.get("right"), contract.get("strike")
+            encoded = re.fullmatch(r".+?(\d{6})([CP])(\d{8})", instrument)
+            if encoded:
+                raw_expiry, raw_right, raw_strike = encoded.groups()
+                expiry = expiry or f"20{raw_expiry[:2]}-{raw_expiry[2:4]}-{raw_expiry[4:]}"
+                right = right or ("CALL" if raw_right == "C" else "PUT")
+                strike = strike or format(int(raw_strike) / 1000, "g")
+            result.append({
+                "instrument": instrument,
+                "underlying": contract.get("underlying"),
+                "expiry": expiry,
+                "right": right,
+                "strike": strike,
+                "latest_open_interest": latest,
+                "open_interest_change": latest - previous if previous is not None else None,
+                "latest_sample_date": samples[0]["sample_date"] if samples else None,
+            })
+        return result
+
     def open_interest_history(self, instrument):
         with closing(self.database.connect()) as db:
             rows = db.execute(

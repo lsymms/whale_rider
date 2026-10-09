@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { localApi, type OpenInterestPoint } from "./api";
+import { localApi, type OpenInterestContract, type OpenInterestPoint } from "./api";
 
 export function linePoints(history: OpenInterestPoint[], width = 900, height = 340) {
   if (!history.length) return "";
@@ -7,11 +7,40 @@ export function linePoints(history: OpenInterestPoint[], width = 900, height = 3
   return history.map((item, index) => `${48 + (history.length === 1 ? (width - 72) / 2 : index * (width - 72) / (history.length - 1))},${20 + (high - item.open_interest) * (height - 64) / spread}`).join(" ");
 }
 
+export function rankedContracts(contracts: OpenInterestContract[]) {
+  return [...contracts].sort((left, right) => {
+    const leftChange = left.open_interest_change === null ? -1 : Math.abs(left.open_interest_change);
+    const rightChange = right.open_interest_change === null ? -1 : Math.abs(right.open_interest_change);
+    return rightChange - leftChange || Number.parseFloat(left.strike ?? "Infinity") - Number.parseFloat(right.strike ?? "Infinity") || left.instrument.localeCompare(right.instrument);
+  });
+}
+
+function changeText(value: number | null) {
+  return value === null ? "No prior sample" : `${value >= 0 ? "+" : ""}${value.toLocaleString()} OI`;
+}
+
 export function OpenInterest() {
-  const [options, setOptions] = useState<string[]>([]), [selected, setSelected] = useState(""), [history, setHistory] = useState<OpenInterestPoint[]>([]);
+  const [contracts, setContracts] = useState<OpenInterestContract[]>([]);
+  const [underlying, setUnderlying] = useState(""), [expiry, setExpiry] = useState(""), [right, setRight] = useState<"CALL" | "PUT">("CALL");
+  const [selected, setSelected] = useState(""), [history, setHistory] = useState<OpenInterestPoint[]>([]);
   const [error, setError] = useState<string | null>(null), [loading, setLoading] = useState(true);
-  useEffect(() => { let active = true; void localApi.openInterestOptions().then(({ options: values }) => { if (active) { setOptions(values); setSelected((current) => current || values[0] || ""); } }).catch((reason) => active && setError(reason instanceof Error ? reason.message : String(reason))).finally(() => active && setLoading(false)); return () => { active = false; }; }, []);
+  const underlyings = useMemo(() => [...new Set(contracts.map((item) => item.underlying).filter(Boolean))].sort(), [contracts]);
+  const expirations = useMemo(() => [...new Set(contracts.filter((item) => item.underlying === underlying).map((item) => item.expiry).filter((value): value is string => Boolean(value)))].sort(), [contracts, underlying]);
+  const choices = useMemo(() => rankedContracts(contracts.filter((item) => item.underlying === underlying && item.expiry === expiry && item.right === right)), [contracts, underlying, expiry, right]);
+
+  useEffect(() => { let active = true; void localApi.openInterestOptions().then(({ contracts: values }) => { if (active) { setContracts(values); setUnderlying((current) => current && values.some((item) => item.underlying === current) ? current : [...new Set(values.map((item) => item.underlying))].sort()[0] || ""); } }).catch((reason) => active && setError(reason instanceof Error ? reason.message : String(reason))).finally(() => active && setLoading(false)); return () => { active = false; }; }, []);
+  useEffect(() => { setExpiry((current) => expirations.includes(current) ? current : expirations[0] || ""); }, [expirations]);
+  useEffect(() => { setSelected((current) => choices.some((item) => item.instrument === current) ? current : choices[0]?.instrument || ""); }, [choices]);
   useEffect(() => { if (!selected) { setHistory([]); return; } let active = true; setLoading(true); setError(null); void localApi.openInterestHistory(selected).then((result) => active && setHistory(result.history)).catch((reason) => active && setError(reason instanceof Error ? reason.message : String(reason))).finally(() => active && setLoading(false)); return () => { active = false; }; }, [selected]);
+
   const points = useMemo(() => linePoints(history), [history]), values = history.map((item) => item.open_interest), latest = history.at(-1), prior = history.at(-2), change = latest && prior ? latest.open_interest - prior.open_interest : null;
-  return <section><div className="page-heading compact"><div><p className="eyebrow">DAILY POSITIONING</p><h1>Open interest</h1><p className="lede">Daily Webull open-interest snapshots for options already tracked by the backend.</p></div></div><article className="card oi-card"><div className="card-header"><div><h2>Option open interest</h2><p>Select a tracked contract to view its collected history.</p></div><label className="oi-picker">Tracked option<select value={selected} onChange={(event) => setSelected(event.target.value)} disabled={!options.length}>{options.length ? options.map((option) => <option key={option}>{option}</option>) : <option>No tracked options</option>}</select></label></div>{error ? <p className="oi-message error-text">{error}</p> : loading ? <p className="oi-message">Loading open interest…</p> : !selected ? <p className="oi-message">Add an option or an all-options chain to the watchlist first.</p> : !history.length ? <p className="oi-message">No daily sample has been collected yet. Collection runs after 9:45 a.m. New York time on trading days.</p> : <><div className="oi-summary"><span>Latest<strong>{latest?.open_interest.toLocaleString()}</strong></span><span>Daily change<strong className={change && change < 0 ? "negative" : "positive"}>{change === null ? "—" : `${change >= 0 ? "+" : ""}${change.toLocaleString()}`}</strong></span><span>Samples<strong>{history.length}</strong></span></div><div className="oi-chart" role="img" aria-label={`Open interest history for ${selected}`}><svg viewBox="0 0 900 340" preserveAspectRatio="none"><line x1="48" y1="296" x2="876" y2="296" className="oi-axis"/><polyline points={points} className="oi-line"/>{points.split(" ").map((point, index) => { const [cx, cy] = point.split(","); return <circle key={history[index].sample_date} cx={cx} cy={cy} r="4" className="oi-point"><title>{history[index].sample_date}: {history[index].open_interest.toLocaleString()}</title></circle>; })}</svg><div className="oi-labels"><span>{history[0].sample_date}</span><span>{Math.max(...values).toLocaleString()} max</span><span>{latest?.sample_date}</span></div></div></>}</article></section>;
+  return <section><div className="page-heading compact"><div><p className="eyebrow">DAILY POSITIONING</p><h1>Open interest</h1><p className="lede">Daily Webull open-interest snapshots for options already tracked by the backend.</p></div></div><article className="card oi-card"><div className="card-header"><div><h2>Option open interest</h2><p>Choose a tracked contract. Contracts are ranked by the largest change from their previous sample.</p></div></div>
+    {contracts.length > 0 && <div className="oi-selector">
+      <label>Underlying<select value={underlying} onChange={(event) => setUnderlying(event.target.value)}>{underlyings.map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label>Expiration<select value={expiry} onChange={(event) => setExpiry(event.target.value)}>{expirations.map((value) => <option key={value}>{value}</option>)}</select></label>
+      <fieldset><legend>Option type</legend><div className="oi-right-toggle"><button type="button" className={right === "CALL" ? "selected call" : "call"} onClick={() => setRight("CALL")}>Calls</button><button type="button" className={right === "PUT" ? "selected put" : "put"} onClick={() => setRight("PUT")}>Puts</button></div></fieldset>
+      <div className="oi-contract-field"><span>Contract <small>largest absolute OI change first</small></span><div className="oi-contract-list">{choices.length ? choices.map((item) => <button type="button" key={item.instrument} className={`${item.right === "PUT" ? "put" : "call"}${selected === item.instrument ? " selected" : ""}`} onClick={() => setSelected(item.instrument)}><span><strong>${Number.parseFloat(item.strike ?? "0").toLocaleString()}</strong>{item.instrument}</span><span className={item.open_interest_change !== null && item.open_interest_change < 0 ? "negative" : "positive"}>{changeText(item.open_interest_change)}<small>{item.latest_open_interest === null ? "No OI sample" : `${item.latest_open_interest.toLocaleString()} current`}</small></span></button>) : <p>No tracked {right === "CALL" ? "calls" : "puts"} for this expiration.</p>}</div></div>
+    </div>}
+    {error ? <p className="oi-message error-text">{error}</p> : loading ? <p className="oi-message">Loading open interest…</p> : !contracts.length ? <p className="oi-message">Add an option or an all-options chain to the watchlist first.</p> : !selected ? <p className="oi-message">Choose an expiration and option type with tracked contracts.</p> : !history.length ? <p className="oi-message">No daily sample has been collected yet. Collection runs after 9:45 a.m. New York time on trading days.</p> : <><div className="oi-summary"><span>Latest<strong>{latest?.open_interest.toLocaleString()}</strong></span><span>Daily change<strong className={change && change < 0 ? "negative" : "positive"}>{change === null ? "—" : `${change >= 0 ? "+" : ""}${change.toLocaleString()}`}</strong></span><span>Samples<strong>{history.length}</strong></span></div><div className="oi-chart" role="img" aria-label={`Open interest history for ${selected}`}><svg viewBox="0 0 900 340" preserveAspectRatio="none"><line x1="48" y1="296" x2="876" y2="296" className="oi-axis"/><polyline points={points} className="oi-line"/>{points.split(" ").map((point, index) => { const [cx, cy] = point.split(","); return <circle key={history[index].sample_date} cx={cx} cy={cy} r="4" className="oi-point"><title>{history[index].sample_date}: {history[index].open_interest.toLocaleString()}</title></circle>; })}</svg><div className="oi-labels"><span>{history[0].sample_date}</span><span>{Math.max(...values).toLocaleString()} max</span><span>{latest?.sample_date}</span></div></div></>}
+  </article></section>;
 }

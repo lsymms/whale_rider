@@ -253,6 +253,11 @@ def test_daily_open_interest_is_persisted_once_per_contract_and_date(tmp_path):
     history = store.open_interest_history(contract['instrument_id'])
     assert len(history) == 1 and history[0]['open_interest'] == 125 and history[0]['quote_time'] == '2'
     assert store.open_interest_options(['AAA-NO-HISTORY', contract['instrument_id']]) == [contract['instrument_id'], 'AAA-NO-HISTORY']
+    store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '150'}], '2026-10-09', '2026-10-09T13:45:00+00:00')
+    assert store.open_interest_catalog([contract]) == [{
+        'instrument': contract['instrument_id'], 'underlying': 'GME', 'expiry': '2026-10-02', 'right': 'CALL',
+        'strike': '25', 'latest_open_interest': 150, 'open_interest_change': 25, 'latest_sample_date': '2026-10-09',
+    }]
 
 
 def test_backend_can_collect_open_interest_for_an_explicit_date(tmp_path):
