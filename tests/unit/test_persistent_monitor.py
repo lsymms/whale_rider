@@ -247,6 +247,17 @@ def test_daily_open_interest_is_persisted_once_per_contract_and_date(tmp_path):
     assert store.open_interest_options(['AAA-NO-HISTORY', contract['instrument_id']]) == [contract['instrument_id'], 'AAA-NO-HISTORY']
 
 
+def test_backend_can_collect_open_interest_for_an_explicit_date(tmp_path):
+    store = store_at(tmp_path)
+    store.save_settings({'option_contracts': [{'instrument_id': 'GME261002C00025000', 'underlying': 'GME'}]})
+    monitor = BackendMonitor(store, Client(), interval=.01)
+
+    result = monitor.collect_open_interest('2026-10-08')
+
+    assert result == {'sample_date': '2026-10-08', 'requested': 1, 'saved': 1, 'remaining': 0, 'failed_batches': 0}
+    assert store.open_interest_history('GME261002C00025000')[0]['open_interest'] == 123
+
+
 def test_round_strike_bands_follow_underlying_price():
     contract = lambda strike: {'strike': str(strike), 'metadata': {}}
     assert _round_near_money(contract(5), '8')

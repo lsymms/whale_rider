@@ -1,7 +1,7 @@
 """HTTP routes for local fakes and deterministic domain operations."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 import json
 import os
@@ -189,6 +189,21 @@ def open_interest_history(instrument: str, request: Request):
     if symbol not in watched:
         raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "instrument must be a tracked option"})
     return {"instrument": symbol, "history": service(request)._monitor_store.open_interest_history(symbol)}
+
+
+@router.post("/market/open-interest/collect")
+def collect_open_interest(payload: dict[str, object], request: Request):
+    monitor = service(request)._monitor
+    if monitor is None or monitor.client is None:
+        raise HTTPException(status_code=503, detail={"code": "monitor_unavailable", "message": "market monitor is unavailable"})
+    raw = payload.get("sample_date")
+    try:
+        sample_date = date.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "sample_date must use YYYY-MM-DD"}) from None
+    if sample_date > date.today():
+        raise HTTPException(status_code=422, detail={"code": "validation_error", "message": "sample_date cannot be in the future"})
+    return monitor.collect_open_interest(sample_date.isoformat())
 
 
 @router.post("/ingestion/start")

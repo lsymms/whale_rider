@@ -48,6 +48,7 @@ class BackendMonitor:
         self._option_rate_limit = 27 if environment in {"sandbox", "uat", "test"} else 55
         self._option_workers = 6
         self._option_limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+        self._oi_collection_lock = Lock()
         outbox = SqliteOutbox(store.database)
         self._alert_worker = PersistentAlertWorker(RuleStore(store.database), outbox)
         self._notifications_enabled = notifications_enabled or (lambda: False)
@@ -304,36 +305,44 @@ class BackendMonitor:
 
     def _collect_open_interest(self):
         """Capture one post-open OI value per watched contract and trading day."""
-        limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
         while not self._stop.is_set():
             now = _new_york_time(datetime.now(UTC))
             if now.weekday() >= 5 or (now.hour, now.minute) < (9, 45):
                 self._stop.wait(60)
                 continue
-            contracts = self.resolved_options()
             sample_date = now.date().isoformat()
+            self.collect_open_interest(sample_date)
+            self._stop.wait(300)
+
+    def collect_open_interest(self, sample_date):
+        """Collect missing daily values on the backend that owns the database."""
+        with self._oi_collection_lock:
+            contracts = self.resolved_options()
             missing = set(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
             pending = [item for item in contracts if item["instrument_id"] in missing]
-            if not pending:
-                self._stop.wait(300)
-                continue
+            limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+            saved = 0
+            failures = 0
             for start in range(0, len(pending), 20):
                 if not limiter.acquire():
-                    return
+                    break
                 batch = pending[start:start + 20]
                 try:
                     response = self.client.get_option_snapshots([item["instrument_id"] for item in batch])
                     if response.status == 429:
                         limiter.pause(60)
-                        break
+                        failures += 1
+                        continue
                     if response.status != 200:
+                        failures += 1
                         continue
                     body = response.body
                     snapshots = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
-                    self.store.save_open_interest(batch, snapshots, sample_date, datetime.now(UTC).isoformat())
+                    saved += self.store.save_open_interest(batch, snapshots, sample_date, datetime.now(UTC).isoformat())
                 except Exception:
-                    continue
-            self._stop.wait(300)
+                    failures += 1
+            remaining = len(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
+            return {"sample_date": sample_date, "requested": len(pending), "saved": saved, "remaining": remaining, "failed_batches": failures}
 
     def status(self):
         settings = self.store.settings()
