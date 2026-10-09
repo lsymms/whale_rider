@@ -244,6 +244,7 @@ def test_daily_open_interest_is_persisted_once_per_contract_and_date(tmp_path):
     store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '125', 'quote_time': '2'}], '2026-10-08', '2026-10-08T14:45:00+00:00')
     history = store.open_interest_history(contract['instrument_id'])
     assert len(history) == 1 and history[0]['open_interest'] == 125 and history[0]['quote_time'] == '2'
+    assert store.open_interest_options(['AAA-NO-HISTORY', contract['instrument_id']]) == [contract['instrument_id'], 'AAA-NO-HISTORY']
 
 
 def test_round_strike_bands_follow_underlying_price():

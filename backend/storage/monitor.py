@@ -146,7 +146,13 @@ class MonitorStore:
         return [value for value in identifiers if value not in present]
 
     def open_interest_options(self, instruments):
-        return sorted(dict.fromkeys(instruments))
+        identifiers = list(dict.fromkeys(instruments))
+        if not identifiers:
+            return []
+        with closing(self.database.connect()) as db:
+            rows = db.execute("SELECT DISTINCT instrument FROM option_open_interest").fetchall()
+        with_history = {row[0] for row in rows}
+        return sorted(identifiers, key=lambda value: (value not in with_history, value))
 
     def open_interest_history(self, instrument):
         with closing(self.database.connect()) as db:
