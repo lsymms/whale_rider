@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { alertWatchItems } from "./App";
+import { alertRuleTypeLabel, alertWatchItems } from "./App";
 
 describe("alert watchlist choices", () => {
+  it("uses human-readable rule types in saved rule headings", () => {
+    expect(alertRuleTypeLabel("A01")).toBe("Single trade threshold");
+    expect(alertRuleTypeLabel("A03")).toBe("1-minute aggregate");
+  });
+
   it("offers stocks, all-options chains, and only explicitly watched contracts", () => {
     const items = alertWatchItems({
       stock_symbols: ["GME", "AAPL"],
