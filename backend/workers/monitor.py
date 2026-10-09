@@ -317,10 +317,10 @@ class BackendMonitor:
             if not pending:
                 self._stop.wait(300)
                 continue
-            for start in range(0, len(pending), 50):
+            for start in range(0, len(pending), 20):
                 if not limiter.acquire():
                     return
-                batch = pending[start:start + 50]
+                batch = pending[start:start + 20]
                 try:
                     response = self.client.get_option_snapshots([item["instrument_id"] for item in batch])
                     if response.status == 429:
