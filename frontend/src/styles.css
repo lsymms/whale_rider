@@ -98,7 +98,9 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .oi-contract-list { display: grid; gap: 6px; max-height: 238px; overflow: auto; padding-right: 4px; }
 .oi-contract-list button { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 8px 10px; border: 1px solid #2e475c; border-left: 4px solid #2f9d77; border-radius: 7px; background: #0d192a; color: #dceafb; text-align: left; }
 .oi-contract-list button.put { border-left-color: #a65868; }.oi-contract-list button > span { display: grid; gap: 2px; }.oi-contract-list button > span:last-child { justify-items: end; white-space: nowrap; }
+.oi-contract-list .current-oi { color: #e8f3ff; font-size: 14px; font-weight: 700; }
 .oi-contract-list .positive { color: #75ddc1; }.oi-contract-list .negative { color: #ff9f9f; }
+@media (min-width: 1100px) { .oi-contract-name, .oi-contract-values { display: flex !important; align-items: baseline; gap: 10px !important; }.oi-contract-values { justify-content: flex-end; }.oi-contract-list button { white-space: nowrap; } }
 @media (max-width: 1000px) { .oi-selector { grid-template-columns: 1fr 1fr; }.oi-contract-field { grid-column: 1 / -1; } }
 .oi-message { padding: 48px 24px; text-align: center; color: #91a3ba; }
 .error-text { color: #ff9f9f; }
