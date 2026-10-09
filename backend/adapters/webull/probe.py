@@ -69,6 +69,7 @@ class HttpRequest:
     host: str
     path: str
     headers: Mapping[str, str]
+    body: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,16 @@ class WebullClient:
             f"/market-data/stocks/ticks/list?symbol={symbol}&category=US_STOCK&count=1000", version="v3"
         ))
 
+    def get_stock_premarket_bars(self, symbols) -> HttpResponse:
+        values = [str(value).strip().upper() for value in symbols]
+        if not values or len(values) > 100 or any(not re.fullmatch(r"[A-Z][A-Z.\- ]{0,11}", value) for value in values):
+            raise ValueError("premarket bars require 1-100 valid stock symbols")
+        body = json.dumps({"symbols": values, "category": "US_STOCK", "timespan": "M1", "count": 330,
+                           "real_time_required": True, "trading_sessions": "PRE"}, separators=(",", ":")).encode()
+        return self._transport(self._signed_request(
+            "/market-data/stocks/bars/list", version="v3", method="POST", body=body
+        ))
+
     def validate_stock_symbol(self, symbol: str) -> HttpResponse:
         """Resolve a stock, ETF, warrant, unit, or right before watching it."""
         encoded = urllib.parse.quote(symbol.strip().upper(), safe="")
@@ -192,7 +203,7 @@ class WebullClient:
         path = "/trading/instruments/stocks/profiles/list?" + urllib.parse.urlencode(params)
         return self._transport(self._signed_request(path, version="v3"))
 
-    def _signed_request(self, path: str, *, version: str = "v2") -> HttpRequest:
+    def _signed_request(self, path: str, *, version: str = "v2", method: str = "GET", body: bytes | None = None) -> HttpRequest:
         timestamp = self._now().astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         signing_headers = {
             "host": self.credentials.host,
@@ -206,10 +217,12 @@ class WebullClient:
         query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
         all_params = {**signing_headers, **dict(query)}
         parameter_string = "&".join(f"{key}={all_params[key]}" for key in sorted(all_params))
-        signing_input = urllib.parse.quote(f"{parsed.path}&{parameter_string}", safe="~()*!.'-_")
+        body_hash = hashlib.md5(body).hexdigest().upper() if body else None
+        unsigned = f"{parsed.path}&{parameter_string}" + (f"&{body_hash}" if body_hash else "")
+        signing_input = urllib.parse.quote(unsigned, safe="~()*!.'-_")
         signature = base64.b64encode(hmac.new(f"{self.credentials.app_secret}&".encode("utf-8"), signing_input.encode("utf-8"), hashlib.sha1).digest()).decode("ascii")
         return HttpRequest(
-            method="GET",
+            method=method,
             host=self.credentials.host,
             path=path,
             headers={
@@ -217,13 +230,15 @@ class WebullClient:
                 "x-access-token": self.credentials.access_token,
                 "x-signature": signature,
                 "x-version": version,
+                **({"Content-Type": "application/json"} if body else {}),
             },
+            body=body,
         )
 
     @staticmethod
     def _send(request: HttpRequest) -> HttpResponse:
         url = f"https://{request.host}{request.path}"
-        outbound = urllib.request.Request(url, headers=dict(request.headers), method=request.method)
+        outbound = urllib.request.Request(url, data=request.body, headers=dict(request.headers), method=request.method)
         try:
             with urllib.request.urlopen(outbound, timeout=15) as response:
                 raw = response.read().decode("utf-8")

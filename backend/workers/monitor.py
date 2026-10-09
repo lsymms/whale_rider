@@ -62,7 +62,7 @@ class BackendMonitor:
         self._started = datetime.now(UTC).isoformat()
         # Seed underlying stocks first so a restart catches the newest available
         # stock window before slower option-chain discovery begins.
-        for name, target in (("stock", lambda: self._poll("stock")), ("chains", self._discover), ("options", self._poll_options), ("open-interest", self._collect_open_interest)):
+        for name, target in (("stock", lambda: self._poll("stock")), ("premarket", self._poll_premarket), ("chains", self._discover), ("options", self._poll_options), ("open-interest", self._collect_open_interest)):
             thread = Thread(target=target, name=f"watch-{name}", daemon=True)
             self._threads.append(thread)
             thread.start()
@@ -302,6 +302,43 @@ class BackendMonitor:
         finally:
             with self._lock:
                 in_flight.discard(identifier)
+
+    def _poll_premarket(self):
+        """Persist one-minute PRE bars as clearly labeled summarized ticks."""
+        while not self._stop.is_set():
+            now = _new_york_time(datetime.now(UTC))
+            if now.weekday() >= 5 or not ((4, 0) <= (now.hour, now.minute) < (10, 0)):
+                self._stop.wait(60)
+                continue
+            settings = self.store.settings()
+            symbols = list(dict.fromkeys(settings["stock_symbols"] + settings["option_chains"] + [item["underlying"] for item in settings["option_contracts"]]))
+            if not symbols:
+                self._stop.wait(30)
+                continue
+            try:
+                response = self.client.get_stock_premarket_bars(symbols)
+                if response.status != 200:
+                    raise OSError(f"HTTP {response.status}")
+                groups = response.body.get("result", []) if isinstance(response.body, dict) else []
+                for group in groups:
+                    if not isinstance(group, dict):
+                        continue
+                    symbol = str(group.get("symbol", "")).strip().upper()
+                    if symbol not in symbols:
+                        continue
+                    ticks = []
+                    for bar in group.get("result", []):
+                        if not isinstance(bar, dict) or str(bar.get("trading_session", bar.get("trading_sessions", ""))).upper() != "PRE":
+                            continue
+                        ticks.append({"id": f"summary:PRE:M1:{bar.get('time')}", "time": bar.get("time"), "price": bar.get("close"),
+                                      "volume": bar.get("volume"), "side": "N", "summarized_tick": True,
+                                      "summary_interval": "M1", "trading_session": "PRE", "open": bar.get("open"),
+                                      "high": bar.get("high"), "low": bar.get("low"), "close": bar.get("close")})
+                    self.store.ingest("stock", symbol, symbol, ticks, source="premarket_summary",
+                                      feed_metadata={"summarized_tick": True, "summary_interval": "M1", "trading_session": "PRE"})
+            except Exception:
+                pass
+            self._stop.wait(30)
 
     def _collect_open_interest(self):
         """Capture one post-open OI value per watched contract and trading day."""

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appliedTradeFilters, tradeRetrievalTiming } from "./BiggestTrades";
+import { appliedTradeFilters, isSummarizedTick, tradeRetrievalTiming } from "./BiggestTrades";
 import { localApi, tradeQueryString, type FetchLike } from "./api";
 
 describe("trade search", () => {
@@ -41,5 +41,10 @@ describe("trade search", () => {
     expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:27.978Z", received_at: "2026-10-08T16:49:28.943Z" })).toMatchObject({ delayMilliseconds: 120965, delay: "2m 1.0s" });
     expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:27.978Z", received_at: null }).delay).toBe("Unavailable");
     expect(tradeRetrievalTiming({ observed_at: "2026-10-08T16:47:28.000Z", received_at: "2026-10-08T16:47:27.500Z" }).delay).toContain("clock skew");
+  });
+
+  it("identifies premarket bars that are stored as summarized ticks", () => {
+    expect(isSummarizedTick({ raw: { summarized_tick: true, summary_interval: "M1" } })).toBe(true);
+    expect(isSummarizedTick({ raw: { side: "N" } })).toBe(false);
   });
 });

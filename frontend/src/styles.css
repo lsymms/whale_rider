@@ -100,3 +100,4 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .oi-line { fill: none; stroke: #54d4bb; stroke-width: 3; vector-effect: non-scaling-stroke; }
 .oi-point { fill: #0f1d30; stroke: #8ff0dc; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .oi-labels { display: flex; justify-content: space-between; color: #8295ad; font-size: 11px; }
+.summarized-tick { display: inline-flex; margin-left: 8px; color: #8fdbea; border-color: #2d6270; background: #102b35; }

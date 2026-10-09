@@ -36,6 +36,7 @@ export function appliedTradeFilters(draft: TradeFilters): TradeFilters {
 }
 
 function tradeSide(trade: BiggestTrade): string {
+  if (isSummarizedTick(trade)) return "Summarized";
   const code = typeof trade.raw?.side === "string" ? trade.raw.side.trim().toUpperCase() : "";
   // Webull lists G/L but does not document their meanings. Preserve unknown codes.
   return ({ B: "Buy", S: "Sell", N: "Neutral", BUY: "Buy", SELL: "Sell" } as Record<string, string>)[code] ?? (code ? `Unknown (${code})` : "Unknown");
@@ -49,6 +50,10 @@ function optionType(trade: BiggestTrade): "Call" | "Put" | "Unknown" | "?" {
   if (right === "PUT" || right === "P") return "Put";
   const symbolRight = /^[A-Z0-9.]+\s*\d{6}([CP])\d{8}$/.exec(trade.instrument.toUpperCase())?.[1];
   return symbolRight === "C" ? "Call" : symbolRight === "P" ? "Put" : "Unknown";
+}
+
+export function isSummarizedTick(trade: Pick<BiggestTrade, "raw">): boolean {
+  return trade.raw?.summarized_tick === true;
 }
 
 export function tradeRetrievalTiming(trade: Pick<BiggestTrade, "observed_at" | "received_at">) {
@@ -178,7 +183,7 @@ export function BiggestTrades() {
       <p>References: <a href="https://developer.webull.com/apis/docs/reference/option-tick/" target="_blank" rel="noreferrer">Webull option ticks</a> ? <a href="https://www.nyse.com/publicdocs/nyse/data/Daily_TAQ_Client_Spec_v3.3c.pdf" target="_blank" rel="noreferrer">NYSE equity sale conditions</a></p>
       <button type="button" className="quiet" onClick={() => setShowSideHelp(false)}>Close side help</button>
     </aside>}
-    {result?.trades.length ? <div className="table-scroll" role="region" aria-label="Biggest watched trades; scroll horizontally for all columns" tabIndex={0} aria-busy={loading}><table className="trade-table"><thead><tr><th>Ticker</th><th>Instrument</th><th>Asset</th><th>Side <button type="button" className="side-help-toggle" aria-label="Help with side codes" aria-expanded={showSideHelp} aria-controls="trade-side-help" onClick={() => setShowSideHelp((value) => !value)}>?</button></th><th>Option type</th><th>Size &times; price</th><th>Notional</th><th>Observed</th></tr></thead><tbody>{result.trades.map((trade) => <tr key={trade.id}><td><strong>{trade.ticker}</strong></td><td>{trade.instrument}<TradeMetadata trade={trade} /></td><td><span className={`badge badge-${trade.asset_type === "stock" ? "good" : "warn"}`}>{trade.asset_type}</span></td><td title={typeof trade.raw?.side === "string" ? `Webull side: ${trade.raw.side}` : "Side not supplied"}>{tradeSide(trade)}</td><td><span className={`badge option-type-${optionType(trade).toLowerCase()}`}>{optionType(trade)}</span></td><td>{trade.quantity ?? "-"} &times; {trade.price ?? "-"}</td><td><strong>{trade.notional !== null && Number.isFinite(Number(trade.notional)) ? Number(trade.notional).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "?"}</strong></td><td>{new Date(trade.observed_at).toLocaleString()}</td></tr>)}</tbody></table></div> : !loading && !error && <p className="empty-flow">No saved trades match these filters.</p>}
+    {result?.trades.length ? <div className="table-scroll" role="region" aria-label="Biggest watched trades; scroll horizontally for all columns" tabIndex={0} aria-busy={loading}><table className="trade-table"><thead><tr><th>Ticker</th><th>Instrument</th><th>Asset</th><th>Side <button type="button" className="side-help-toggle" aria-label="Help with side codes" aria-expanded={showSideHelp} aria-controls="trade-side-help" onClick={() => setShowSideHelp((value) => !value)}>?</button></th><th>Option type</th><th>Size &times; price</th><th>Notional</th><th>Observed</th></tr></thead><tbody>{result.trades.map((trade) => <tr key={trade.id}><td><strong>{trade.ticker}</strong></td><td>{trade.instrument}{isSummarizedTick(trade) && <span className="badge summarized-tick">Summarized tick</span>}<TradeMetadata trade={trade} /></td><td><span className={`badge badge-${trade.asset_type === "stock" ? "good" : "warn"}`}>{trade.asset_type}</span></td><td title={typeof trade.raw?.side === "string" ? `Webull side: ${trade.raw.side}` : "Side not supplied"}>{tradeSide(trade)}</td><td><span className={`badge option-type-${optionType(trade).toLowerCase()}`}>{optionType(trade)}</span></td><td>{trade.quantity ?? "-"} &times; {trade.price ?? "-"}</td><td><strong>{trade.notional !== null && Number.isFinite(Number(trade.notional)) ? Number(trade.notional).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "?"}</strong></td><td>{new Date(trade.observed_at).toLocaleString()}</td></tr>)}</tbody></table></div> : !loading && !error && <p className="empty-flow">No saved trades match these filters.</p>}
     <footer>{page === 1 ? "First page refreshes every five seconds." : "Automatic refresh is paused while viewing later pages."}</footer>
   </article>;
 }

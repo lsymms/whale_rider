@@ -144,6 +144,10 @@ class Client:
         self.calls.append(('option-snapshots', tuple(symbols)))
         return HttpResponse(200, [{'symbol': symbol, 'open_interest': '123', 'quote_time': '1791452700000'} for symbol in symbols])
 
+    def get_stock_premarket_bars(self, symbols):
+        self.calls.append(('premarket', tuple(symbols)))
+        return HttpResponse(200, {'result': []})
+
 
 def test_backend_discovers_every_page_polls_options_only_and_applies_changes(tmp_path):
     store = store_at(tmp_path)
@@ -193,9 +197,13 @@ def test_history_requests_use_verified_maximums_and_v3():
     client.get_stock_ticks('AAPL')
     client.get_option_ticks('AAPL261218C00300000')
     client.get_option_snapshots(['AAPL261218C00300000', 'AAPL261218P00300000'])
+    client.get_stock_premarket_bars(['AAPL', 'MSFT'])
     assert 'count=1000' in calls[0].path and 'symbol=AAPL' in calls[0].path
     assert 'count=1200' in calls[1].path and 'symbol=AAPL261218C00300000' in calls[1].path
     assert 'symbols=AAPL261218C00300000,AAPL261218P00300000' in calls[2].path
+    import json
+    assert calls[3].method == 'POST' and calls[3].path == '/market-data/stocks/bars/list'
+    assert json.loads(calls[3].body)['trading_sessions'] == 'PRE'
     assert all(c.headers['x-version'] == 'v3' for c in calls)
     assert tick_items({'result': [tick('x')]}) == [tick('x')]
 
