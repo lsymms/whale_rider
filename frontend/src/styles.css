@@ -87,7 +87,7 @@ button { font: inherit; cursor: pointer; } button:focus-visible, a:focus-visible
 .oi-card { overflow: hidden; }
 .oi-picker { display: grid; gap: 6px; color: #8fa0b7; font-size: 11px; }
 .oi-picker select { min-width: 290px; max-width: 460px; padding: 9px 34px 9px 10px; border: 1px solid #345064; border-radius: 7px; background: #0d192a; color: #e2edf9; }
-.oi-selector { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(180px, .8fr) minmax(170px, .7fr) minmax(320px, 2fr); gap: 16px; align-items: start; padding: 20px 28px; border-bottom: 1px solid #263a50; }
+.oi-selector { display: grid; grid-template-columns: minmax(140px, .6fr) minmax(160px, .6fr) minmax(280px, 1.3fr) minmax(320px, 2fr); gap: 16px; align-items: start; padding: 20px 28px; border-bottom: 1px solid #263a50; }
 .oi-selector label, .oi-selector fieldset, .oi-contract-field { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; color: #8fa0b7; font-size: 11px; }
 .oi-selector select { width: 100%; padding: 9px 30px 9px 10px; border: 1px solid #345064; border-radius: 7px; background: #0d192a; color: #e2edf9; }
 .oi-right-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

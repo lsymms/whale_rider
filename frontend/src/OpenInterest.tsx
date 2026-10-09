@@ -16,6 +16,24 @@ export function rankedContracts(contracts: OpenInterestContract[]) {
   });
 }
 
+export function expirationSummaries(contracts: OpenInterestContract[], underlying: string, right: "CALL" | "PUT") {
+  const summaries = new Map<string, { expiration: string; current: number | null; change: number | null }>();
+  for (const item of contracts) {
+    if (item.underlying !== underlying || item.right !== right || !item.expiry) continue;
+    const summary = summaries.get(item.expiry) ?? { expiration: item.expiry, current: null, change: null };
+    if (item.latest_open_interest !== null) summary.current = (summary.current ?? 0) + item.latest_open_interest;
+    if (item.open_interest_change !== null) summary.change = (summary.change ?? 0) + item.open_interest_change;
+    summaries.set(item.expiry, summary);
+  }
+  return [...summaries.values()].sort((left, rightValue) => left.expiration.localeCompare(rightValue.expiration));
+}
+
+function expirationLabel(summary: { expiration: string; current: number | null; change: number | null }) {
+  const current = summary.current === null ? "OI unavailable" : `${summary.current.toLocaleString()} OI`;
+  const change = summary.change === null ? "no prior change" : `${summary.change >= 0 ? "+" : ""}${summary.change.toLocaleString()} change`;
+  return `${summary.expiration} — ${current} (${change})`;
+}
+
 function changeText(value: number | null) {
   return value === null ? "No prior sample" : `${value >= 0 ? "+" : ""}${value.toLocaleString()} OI`;
 }
@@ -26,7 +44,8 @@ export function OpenInterest() {
   const [selected, setSelected] = useState(""), [history, setHistory] = useState<OpenInterestPoint[]>([]);
   const [error, setError] = useState<string | null>(null), [loading, setLoading] = useState(true);
   const underlyings = useMemo(() => [...new Set(contracts.map((item) => item.underlying).filter(Boolean))].sort(), [contracts]);
-  const expirations = useMemo(() => [...new Set(contracts.filter((item) => item.underlying === underlying).map((item) => item.expiry).filter((value): value is string => Boolean(value)))].sort(), [contracts, underlying]);
+  const expirationChoices = useMemo(() => expirationSummaries(contracts, underlying, right), [contracts, underlying, right]);
+  const expirations = useMemo(() => expirationChoices.map((item) => item.expiration), [expirationChoices]);
   const choices = useMemo(() => rankedContracts(contracts.filter((item) => item.underlying === underlying && item.expiry === expiry && item.right === right)), [contracts, underlying, expiry, right]);
 
   useEffect(() => { let active = true; void localApi.openInterestOptions().then(({ contracts: values }) => { if (active) { setContracts(values); setUnderlying((current) => current && values.some((item) => item.underlying === current) ? current : [...new Set(values.map((item) => item.underlying))].sort()[0] || ""); } }).catch((reason) => active && setError(reason instanceof Error ? reason.message : String(reason))).finally(() => active && setLoading(false)); return () => { active = false; }; }, []);
@@ -38,8 +57,8 @@ export function OpenInterest() {
   return <section><div className="page-heading compact"><div><p className="eyebrow">DAILY POSITIONING</p><h1>Open interest</h1><p className="lede">Daily Webull open-interest snapshots for options already tracked by the backend.</p></div></div><article className="card oi-card"><div className="card-header"><div><h2>Option open interest</h2><p>Choose a tracked contract. Contracts are ranked by the largest change from their previous sample.</p></div></div>
     {contracts.length > 0 && <div className="oi-selector">
       <label>Underlying<select value={underlying} onChange={(event) => setUnderlying(event.target.value)}>{underlyings.map((value) => <option key={value}>{value}</option>)}</select></label>
-      <label>Expiration<select value={expiry} onChange={(event) => setExpiry(event.target.value)}>{expirations.map((value) => <option key={value}>{value}</option>)}</select></label>
       <fieldset><legend>Option type</legend><div className="oi-right-toggle"><button type="button" className={right === "CALL" ? "selected call" : "call"} onClick={() => setRight("CALL")}>Calls</button><button type="button" className={right === "PUT" ? "selected put" : "put"} onClick={() => setRight("PUT")}>Puts</button></div></fieldset>
+      <label>Expiration<select value={expiry} onChange={(event) => setExpiry(event.target.value)}>{expirationChoices.map((value) => <option key={value.expiration} value={value.expiration}>{expirationLabel(value)}</option>)}</select></label>
       <div className="oi-contract-field"><span>Contract <small>OI change, then current OI</small></span><div className="oi-contract-list">{choices.length ? choices.map((item) => <button type="button" key={item.instrument} className={`${item.right === "PUT" ? "put" : "call"}${selected === item.instrument ? " selected" : ""}`} onClick={() => setSelected(item.instrument)}><span className="oi-contract-name"><strong>${Number.parseFloat(item.strike ?? "0").toLocaleString()}</strong><span>{item.instrument}</span></span><span className={`oi-contract-values ${item.open_interest_change !== null && item.open_interest_change < 0 ? "negative" : "positive"}`}><span>{changeText(item.open_interest_change)}</span><strong className="current-oi">{item.latest_open_interest === null ? "No OI sample" : `${item.latest_open_interest.toLocaleString()} current OI`}</strong></span></button>) : <p>No tracked {right === "CALL" ? "calls" : "puts"} for this expiration.</p>}</div></div>
     </div>}
     {error ? <p className="oi-message error-text">{error}</p> : loading ? <p className="oi-message">Loading open interest…</p> : !contracts.length ? <p className="oi-message">Add an option or an all-options chain to the watchlist first.</p> : !selected ? <p className="oi-message">Choose an expiration and option type with tracked contracts.</p> : !history.length ? <p className="oi-message">No daily sample has been collected yet. Collection runs after 9:45 a.m. New York time on trading days.</p> : <><div className="oi-summary"><span>Latest<strong>{latest?.open_interest.toLocaleString()}</strong></span><span>Daily change<strong className={change && change < 0 ? "negative" : "positive"}>{change === null ? "—" : `${change >= 0 ? "+" : ""}${change.toLocaleString()}`}</strong></span><span>Samples<strong>{history.length}</strong></span></div><div className="oi-chart" role="img" aria-label={`Open interest history for ${selected}`}><svg viewBox="0 0 900 340" preserveAspectRatio="none"><line x1="48" y1="296" x2="876" y2="296" className="oi-axis"/><polyline points={points} className="oi-line"/>{points.split(" ").map((point, index) => { const [cx, cy] = point.split(","); return <circle key={history[index].sample_date} cx={cx} cy={cy} r="4" className="oi-point"><title>{history[index].sample_date}: {history[index].open_interest.toLocaleString()}</title></circle>; })}</svg><div className="oi-labels"><span>{history[0].sample_date}</span><span>{Math.max(...values).toLocaleString()} max</span><span>{latest?.sample_date}</span></div></div></>}

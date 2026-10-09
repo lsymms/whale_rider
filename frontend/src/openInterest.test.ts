@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linePoints, rankedContracts } from "./OpenInterest";
+import { expirationSummaries, linePoints, rankedContracts } from "./OpenInterest";
 
 describe("open interest chart", () => {
   it("plots a single value and a changing history without invalid coordinates", () => {
@@ -11,5 +11,14 @@ describe("open interest chart", () => {
   it("ranks contracts by the magnitude of their latest OI change", () => {
     const contract = (instrument: string, change: number | null, current: number | null, strike: string) => ({ instrument, underlying: "GME", expiry: "2026-10-16", right: "CALL" as const, strike, latest_open_interest: current, open_interest_change: change, latest_sample_date: "2026-10-09" });
     expect(rankedContracts([contract("flat", 2, 500, "20"), contract("whale", -30, 100, "25"), contract("whale-high-oi", 30, 900, "30"), contract("new", null, null, "35")]).map((item) => item.instrument)).toEqual(["whale-high-oi", "whale", "flat", "new"]);
+  });
+
+  it("summarizes current OI and latest change by expiration and option type", () => {
+    const contract = (expiry: string, right: "CALL" | "PUT", current: number | null, change: number | null) => ({ instrument: `${expiry}-${right}-${current}`, underlying: "GME", expiry, right, strike: "25", latest_open_interest: current, open_interest_change: change, latest_sample_date: "2026-10-09" });
+    const contracts = [contract("2026-10-16", "CALL", 100, 10), contract("2026-10-16", "CALL", 250, -5), contract("2026-10-16", "PUT", 900, 40), contract("2026-10-23", "CALL", null, null)];
+    expect(expirationSummaries(contracts, "GME", "CALL")).toEqual([
+      { expiration: "2026-10-16", current: 350, change: 5 },
+      { expiration: "2026-10-23", current: null, change: null },
+    ]);
   });
 });
