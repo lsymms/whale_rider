@@ -9,7 +9,7 @@ describe("open interest chart", () => {
   });
 
   it("ranks contracts by the magnitude of their latest OI change", () => {
-    const contract = (instrument: string, change: number | null, strike: string) => ({ instrument, underlying: "GME", expiry: "2026-10-16", right: "CALL" as const, strike, latest_open_interest: 100, open_interest_change: change, latest_sample_date: "2026-10-09" });
-    expect(rankedContracts([contract("flat", 2, "20"), contract("whale", -30, "25"), contract("new", null, "30")]).map((item) => item.instrument)).toEqual(["whale", "flat", "new"]);
+    const contract = (instrument: string, change: number | null, current: number | null, strike: string) => ({ instrument, underlying: "GME", expiry: "2026-10-16", right: "CALL" as const, strike, latest_open_interest: current, open_interest_change: change, latest_sample_date: "2026-10-09" });
+    expect(rankedContracts([contract("flat", 2, 500, "20"), contract("whale", -30, 100, "25"), contract("whale-high-oi", 30, 900, "30"), contract("new", null, null, "35")]).map((item) => item.instrument)).toEqual(["whale-high-oi", "whale", "flat", "new"]);
   });
 });
