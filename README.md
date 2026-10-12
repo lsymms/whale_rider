@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-caddy-duckdns.ps1
 powershell -ExecutionPolicy Bypass -File scripts/start-https-frontend.ps1
 ```
 
-The launcher runs Vite on loopback port 5174 and Caddy on public port 5173. Caddy uses DNS-01 validation to create and remove a temporary `_acme-challenge` TXT record through DuckDNS, stores the resulting certificate in the host's Caddy data directory, and renews it automatically while Caddy is running. Only public TCP port `5173` needs to be forwarded to this host and allowed through Windows Firewall. DuckDNS must continue resolving `whaleriding.duckdns.org` to this host's public IP. Override `PUBLIC_HTTPS_HOST`, `PUBLIC_HTTPS_PORT`, `FRONTEND_INTERNAL_PORT`, or `CADDY_EXECUTABLE` in `.env` when needed.
+The launcher runs Vite on loopback port 5174 and Caddy on public port 5173. Caddy uses DNS-01 validation to create and remove a temporary `_acme-challenge` TXT record through DuckDNS, stores the resulting certificate in the host's Caddy data directory, and renews it automatically while Caddy is running. ACME authority and propagation checks use public DNS resolvers so local DNS filters do not return a false `NXDOMAIN`. Only public TCP port `5173` needs to be forwarded to this host and allowed through Windows Firewall. DuckDNS must continue resolving `whaleriding.duckdns.org` to this host's public IP. Override `PUBLIC_HTTPS_HOST`, `PUBLIC_HTTPS_PORT`, `FRONTEND_INTERNAL_PORT`, or `CADDY_EXECUTABLE` in `.env` when needed.
 
 ## Explore the design
 
