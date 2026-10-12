@@ -23,10 +23,10 @@ import { capabilityRows } from "./capabilityView";
 import { feedRows, ingestionRows } from "./ingestionView";
 import { mockDashboard, type ConnectionStatus, type FlowEvent } from "./mock";
 
-type Page = "Overview" | "Open interest" | "Alert rules" | "Alert log" | "Positions" | "Suggestions" | "History" | "Settings";
+type Page = "Overview" | "Open interest" | "Alert rules" | "Alert log" | "Positions" | "Suggestions" | "Settings";
 type Notice = { tone: "good" | "warn" | "bad"; text: string } | null;
 
-const pages: Page[] = ["Overview", "Open interest", "Alert rules", "Alert log", "Positions", "Suggestions", "History", "Settings"];
+const pages: Page[] = ["Overview", "Open interest", "Alert rules", "Alert log", "Positions", "Suggestions", "Settings"];
 const accountId = "demo";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The local API request failed.";
 
@@ -341,7 +341,9 @@ function Positions({
 
   return (
     <section>
-      <div className="page-heading compact"><div><p className="eyebrow">POSITION BOOK</p><h1>Positions</h1><p className="lede">Imports require review. Screenshot omissions remain unchanged.</p></div><button className="quiet" disabled={loading} onClick={() => void load()}>{loading ? "Loading..." : "Refresh snapshot"}</button></div>
+      <div className="page-heading compact"><div><p className="eyebrow">POSITION BOOK</p><h1>Positions</h1><p className="lede">This area is an unfinished prototype and is not ready for use.</p></div><Badge tone="warn">NOT IMPLEMENTED</Badge></div>
+      <div className="not-implemented-notice" role="status">Positions is not implemented. The controls below are prototype scaffolding and may be removed or replaced.</div>
+      <div className="action-row"><button className="quiet" disabled={loading} onClick={() => void load()}>{loading ? "Loading..." : "Refresh prototype snapshot"}</button></div>
       <article className="card"><div className="table-scroll"><table><thead><tr><th>Instrument</th><th>Underlying</th><th>Asset</th><th>Quantity</th></tr></thead><tbody>{snapshot?.positions.map((position) => <tr key={position.instrument_id}><td><strong>{position.instrument_id}</strong></td><td>{position.underlying}</td><td>{position.asset_type}</td><td>{position.quantity}</td></tr>) ?? <tr><td colSpan={4}>No snapshot loaded.</td></tr>}</tbody></table></div></article>
       {exposure && <article className="card padded-card"><h2>Deterministic exposure - v{exposure.snapshot_version}</h2>{exposure.by_underlying.map((item) => <p key={item.underlying}><strong>{item.underlying}</strong> - net delta {item.known_delta_shares} - dollars {item.net_delta_dollars ?? "unavailable"} - <Badge tone={item.is_complete ? "good" : "warn"}>{item.is_complete ? "complete" : "partial"}</Badge></p>)}</article>}
       <article className="card padded-card">
@@ -385,7 +387,9 @@ function Suggestions({
 
   return (
     <section>
-      <div className="page-heading compact"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h1>Suggestions</h1><p className="lede">Only deterministic candidates are shown. No trade submission is available.</p></div><button className="primary" disabled={loading} onClick={() => void generate()}>{loading ? "Loading..." : "Load candidates"}</button></div>
+      <div className="page-heading compact"><div><p className="eyebrow">MANUAL REVIEW ONLY</p><h1>Suggestions</h1><p className="lede">This area is an unfinished prototype and is not ready for use.</p></div><Badge tone="warn">NOT IMPLEMENTED</Badge></div>
+      <div className="not-implemented-notice" role="status">Suggestions is not implemented. Any candidates shown below are prototype output.</div>
+      <div className="action-row"><button className="primary" disabled={loading} onClick={() => void generate()}>{loading ? "Loading..." : "Load prototype candidates"}</button></div>
       {suggestions ? (
         <article className="card padded-card">
           <Badge tone={suggestions.status === "deterministic_candidates" ? "good" : "warn"}>{suggestions.status}</Badge>
@@ -397,10 +401,6 @@ function Suggestions({
       )}
     </section>
   );
-}
-
-function History({ items }: { items: string[] }) {
-  return <section><div className="page-heading compact"><div><p className="eyebrow">LOCAL ACTIVITY</p><h1>History</h1><p className="lede">This browser session records API actions. A persisted history endpoint is not available yet.</p></div><Badge tone="warn">SESSION ONLY</Badge></div><article className="card padded-card"><ol className="history-list">{items.length ? items.map((item, index) => <li key={`${item}-${index}`}>{item}</li>) : <li>No browser actions recorded.</li>}</ol></article></section>;
 }
 
 function Settings({ notificationsEnabled, setNotificationsEnabled, testNotification }: { notificationsEnabled: boolean; setNotificationsEnabled: (value: boolean) => void; testNotification: () => void | Promise<void> }) {
@@ -645,7 +645,6 @@ export function App() {
   const [snapshot, setSnapshot] = useState<PositionSnapshot | null>(null);
   const [exposure, setExposure] = useState<ExposureReport | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionsResponse | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
   const [notices, setNotices] = useState<{ id: number; value: Exclude<Notice, null> }[]>([]);
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem("whale-rider.notifications-enabled") !== "false");
   function pushNotice(value: Notice) { if (!value) return; const id = Date.now() + Math.random(); setNotices((items) => [...items, { id, value }]); window.setTimeout(() => setNotices((items) => items.filter((item) => item.id !== id)), 10000); }
@@ -655,16 +654,16 @@ export function App() {
   const live = api?.mode === "live";
   const connections = live ? api.connections : api?.mode === "fallback" ? [{ name: "Local service", detail: api.reason, state: "unavailable" as const }] : [{ name: "Local service", detail: "Connecting to loopback API", state: "degraded" as const }];
   const mode = live ? "LOCAL API CONNECTED" : api?.mode === "fallback" ? "BACKEND UNAVAILABLE" : "CONNECTING";
-  const record = (text: string) => setHistory((items) => [`${new Date().toLocaleTimeString()} - ${text}`, ...items]);
+  const record = (_text: string) => {};
   const notify = (value: Notice) => { if (notificationsEnabled) pushNotice(value); };
-  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Open interest" ? <OpenInterest /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Alert log" ? <AlertLog /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : page === "History" ? <History items={history} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={async (value) => { try { await localApi.saveNotificationSettings(value); setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); pushNotice({ tone: "good", text: `Telegram alert notifications ${value ? "enabled" : "disabled"}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
+  const view = page === "Overview" ? <Overview setPage={setPage} live={live} connections={connections} /> : page === "Open interest" ? <OpenInterest /> : page === "Alert rules" ? <Rules record={record} setNotice={notify} /> : page === "Alert log" ? <AlertLog /> : page === "Positions" ? <Positions snapshot={snapshot} exposure={exposure} setSnapshot={setSnapshot} setExposure={setExposure} record={record} setNotice={notify} /> : page === "Suggestions" ? <Suggestions snapshot={snapshot} suggestions={suggestions} setSuggestions={setSuggestions} record={record} setNotice={notify} /> : <Settings notificationsEnabled={notificationsEnabled} setNotificationsEnabled={async (value) => { try { await localApi.saveNotificationSettings(value); setNotificationsEnabled(value); localStorage.setItem("whale-rider.notifications-enabled", String(value)); pushNotice({ tone: "good", text: `Telegram alert notifications ${value ? "enabled" : "disabled"}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} testNotification={async () => { try { const result = await localApi.testNotification(); pushNotice({ tone: "good", text: `Telegram notification delivered${result.message_id ? ` (message ${result.message_id})` : ""}.` }); } catch (error) { pushNotice({ tone: "bad", text: errorText(error) }); } }} />;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); setPage("Overview"); }}><img className="brand-logo" src="/whale-rider.svg" alt="" /><span>Whale Rider<small>FLOW &amp; EXPOSURE</small></span></a>
         <p className="nav-label">WORKSPACE</p>
-        <nav aria-label="Primary navigation">{pages.map((item) => <button key={item} className={page === item ? "nav-item active" : "nav-item"} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>{item}</button>)}</nav>
+        <nav aria-label="Primary navigation">{pages.map((item) => <button key={item} className={page === item ? "nav-item active" : "nav-item"} aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>{item}{item === "Positions" || item === "Suggestions" ? <small>Not implemented</small> : null}</button>)}</nav>
         <div className="sidebar-footer"><span className="status-dot" /> {mode}<p>{live ? "Same-origin local API" : api?.mode === "fallback" ? api.reason : "Checking local service"}</p></div>
       </aside>
       <div className="content">
