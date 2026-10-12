@@ -6,6 +6,12 @@
 https://{$PUBLIC_HTTPS_HOST:whaleriding.duckdns.org}:{$PUBLIC_HTTPS_PORT:5173} {
 	encode zstd gzip
 
+	# DNS-01 validation avoids exposing ports 80 or 443. The DuckDNS module
+	# creates and removes the temporary _acme-challenge TXT record.
+	tls {
+		dns duckdns {env.DUCKDNS_API_TOKEN}
+	}
+
 	handle /api/* {
 		reverse_proxy 127.0.0.1:{$APP_PORT:8787}
 	}

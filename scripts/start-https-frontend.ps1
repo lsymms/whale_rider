@@ -23,16 +23,26 @@ if ($PublicHost -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$') {
 if ($PublicPort -eq $FrontendPort) {
     throw "PUBLIC_HTTPS_PORT and FRONTEND_INTERNAL_PORT must differ so Caddy and Vite do not compete for the same port."
 }
+if ([string]::IsNullOrWhiteSpace($env:DUCKDNS_API_TOKEN)) {
+    throw "DUCKDNS_API_TOKEN is missing. Add the token from duckdns.org to the ignored .env file."
+}
 
+$managedCaddy = Join-Path $env:LOCALAPPDATA "WhaleRider\caddy\caddy.exe"
 $caddy = if ($env:CADDY_EXECUTABLE) {
     if (-not (Test-Path -LiteralPath $env:CADDY_EXECUTABLE)) { throw "CADDY_EXECUTABLE does not exist: $env:CADDY_EXECUTABLE" }
     (Resolve-Path -LiteralPath $env:CADDY_EXECUTABLE).Path
+} elseif (Test-Path -LiteralPath $managedCaddy) {
+    $managedCaddy
 } else {
     $command = Get-Command caddy.exe -ErrorAction SilentlyContinue
     if ($null -eq $command) {
         throw "Caddy was not found. Install it with 'winget install CaddyServer.Caddy', or set CADDY_EXECUTABLE in .env."
     }
     $command.Source
+}
+$caddyModules = & $caddy list-modules
+if ($LASTEXITCODE -ne 0 -or $caddyModules -notcontains "dns.providers.duckdns") {
+    throw "This Caddy binary lacks the DuckDNS DNS provider. Run scripts\install-caddy-duckdns.ps1."
 }
 
 $frontendScript = Join-Path $PSScriptRoot "start-frontend.ps1"
@@ -52,7 +62,7 @@ try {
     Write-Host "Frontend (HTTPS): https://$PublicHost`:$PublicPort/"
     Write-Host "Vite (loopback):   http://127.0.0.1:$FrontendPort/"
     Write-Host "Backend:           http://127.0.0.1:$BackendPort/"
-    Write-Host "Caddy will obtain and renew the TLS certificate automatically."
+    Write-Host "Caddy will obtain and renew the TLS certificate using DuckDNS DNS validation."
     & $caddy run --config (Join-Path $root "Caddyfile") --adapter caddyfile
     if ($LASTEXITCODE -ne 0) { throw "Caddy exited with code $LASTEXITCODE." }
 } finally {
