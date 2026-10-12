@@ -22,8 +22,8 @@ describe("open interest chart", () => {
     ]);
   });
 
-  it("orders the full tracked list by signed OI change with unknown changes last", () => {
+  it("orders the full tracked list by absolute OI change with unknown changes last", () => {
     const contract = (instrument: string, change: number | null, current: number | null) => ({ instrument, underlying: "GME", expiry: "2026-10-16", right: "CALL" as const, strike: "25", latest_open_interest: current, open_interest_change: change, latest_sample_date: "2026-10-12" });
-    expect(allContractsByOiChange([contract("loss", -50, 500), contract("unknown", null, null), contract("gain", 100, 100), contract("flat", 0, 900)]).map((item) => item.instrument)).toEqual(["gain", "flat", "loss", "unknown"]);
+    expect(allContractsByOiChange([contract("loss", -150, 500), contract("unknown", null, null), contract("gain", 100, 100), contract("flat", 0, 900)]).map((item) => item.instrument)).toEqual(["loss", "gain", "flat", "unknown"]);
   });
 });
