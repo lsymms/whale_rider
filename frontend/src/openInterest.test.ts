@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expirationSummaries, linePoints, rankedContracts } from "./OpenInterest";
+import { allContractsByOiChange, expirationSummaries, linePoints, rankedContracts } from "./OpenInterest";
 
 describe("open interest chart", () => {
   it("plots a single value and a changing history without invalid coordinates", () => {
@@ -20,5 +20,10 @@ describe("open interest chart", () => {
       { expiration: "2026-10-16", current: 350, change: 5 },
       { expiration: "2026-10-23", current: null, change: null },
     ]);
+  });
+
+  it("orders the full tracked list by signed OI change with unknown changes last", () => {
+    const contract = (instrument: string, change: number | null, current: number | null) => ({ instrument, underlying: "GME", expiry: "2026-10-16", right: "CALL" as const, strike: "25", latest_open_interest: current, open_interest_change: change, latest_sample_date: "2026-10-12" });
+    expect(allContractsByOiChange([contract("loss", -50, 500), contract("unknown", null, null), contract("gain", 100, 100), contract("flat", 0, 900)]).map((item) => item.instrument)).toEqual(["gain", "flat", "loss", "unknown"]);
   });
 });
