@@ -33,6 +33,16 @@ To make the app reachable from another device on your LAN, set `APP_HOST=0.0.0.0
 
 For independent development, run `scripts\\start-backend.ps1` and `scripts\\start-frontend.ps1` in separate terminals. Frontend edits only require the browser/Vite refresh. Restart the backend after changing Python files, migrations, `.env`, `requirements.txt`, or backend routes; a migration must run before the backend can use new tables.
 
+### Public HTTPS frontend
+
+The public frontend is configured for `https://whaleriding.duckdns.org:5173/`. Install [Caddy](https://caddyserver.com/docs/install) (on Windows, `winget install CaddyServer.Caddy`), keep the backend running with `scripts\\start-backend.ps1`, and start the HTTPS frontend with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start-https-frontend.ps1
+```
+
+The launcher runs Vite on loopback port 5174 and Caddy on public port 5173. Caddy obtains the certificate from an ACME certificate authority, stores it in the host's Caddy data directory, and renews it automatically while Caddy is running. Forward public TCP ports 80 and 5173 to this host and allow them through Windows Firewall; port 80 is used for ACME validation and `5173` serves the app. DuckDNS must continue resolving `whaleriding.duckdns.org` to this host's public IP. Override `PUBLIC_HTTPS_HOST`, `PUBLIC_HTTPS_PORT`, `FRONTEND_INTERNAL_PORT`, or `CADDY_EXECUTABLE` in `.env` when needed.
+
 ## Explore the design
 
 Open [prototype/index.html](prototype/index.html) in a browser. The self-contained design preview demonstrates the dashboard, rule creation, OCR review, and trade suggestion flow. It uses synthetic data, makes no network requests, and does not accept credentials. See [prototype notes](prototype/README.md).

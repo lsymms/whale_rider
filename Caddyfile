@@ -1,0 +1,16 @@
+{
+	# Caddy manages ACME issuance and renews certificates before they expire.
+	auto_https disable_redirects
+}
+
+https://{$PUBLIC_HTTPS_HOST:whaleriding.duckdns.org}:{$PUBLIC_HTTPS_PORT:5173} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:{$APP_PORT:8787}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:{$FRONTEND_INTERNAL_PORT:5174}
+	}
+}
