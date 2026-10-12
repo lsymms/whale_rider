@@ -10,9 +10,9 @@ https://{$PUBLIC_HTTPS_HOST:whaleriding.duckdns.org}:{$PUBLIC_HTTPS_PORT:5173} {
 	# creates and removes the temporary _acme-challenge TXT record.
 	tls {
 		dns duckdns {env.DUCKDNS_API_TOKEN}
-		# Bypass local DNS filters/rewrites when Caddy discovers the DuckDNS
-		# authority and checks propagation of the temporary TXT record.
-		resolvers 1.1.1.1:53 8.8.8.8:53
+		# Use OpenDNS's alternate port to bypass local DNS interception on port 53
+		# when discovering the DuckDNS authority and checking TXT propagation.
+		resolvers 208.67.222.222:5353 208.67.220.220:5353
 	}
 
 	handle /api/* {
