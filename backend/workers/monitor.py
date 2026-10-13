@@ -509,15 +509,20 @@ def _round_near_money(contract, underlying_price):
 def open_interest_movers(contracts, snapshots, catalog, limit=5):
     """Rank positive and negative daily OI changes with snapshot-mid estimates."""
     contracts_by_id = {item["instrument_id"]: item for item in contracts}
-    changes = {item["instrument"]: item.get("open_interest_change") for item in catalog}
+    oi_by_instrument = {
+        item["instrument"]: (item.get("open_interest_change"), item.get("latest_open_interest"))
+        for item in catalog
+    }
     movers = []
     for snapshot in snapshots:
         instrument = str(snapshot.get("symbol", "")).strip().upper()
-        if instrument not in contracts_by_id or changes.get(instrument) in (None, 0):
+        change, current_oi = oi_by_instrument.get(instrument, (None, None))
+        if instrument not in contracts_by_id or change in (None, 0):
             continue
         try:
             bid, ask = Decimal(str(snapshot["bid"])), Decimal(str(snapshot["ask"]))
-            change = int(changes[instrument])
+            change = int(change)
+            current_oi = None if current_oi is None else int(current_oi)
         except (KeyError, InvalidOperation, TypeError, ValueError):
             continue
         if bid < 0 or ask <= 0 or bid > ask:
@@ -526,6 +531,7 @@ def open_interest_movers(contracts, snapshots, catalog, limit=5):
         estimated_notional = Decimal(change) * midpoint * Decimal("100")
         contract = contracts_by_id[instrument]
         movers.append({"instrument": instrument, "underlying": contract["underlying"], "change": change,
+                       "current_open_interest": current_oi,
                        "midpoint": midpoint, "estimated_notional": estimated_notional})
     positive = sorted((item for item in movers if item["change"] > 0), key=lambda item: item["estimated_notional"], reverse=True)[:limit]
     negative = sorted((item for item in movers if item["change"] < 0), key=lambda item: item["estimated_notional"])[:limit]
@@ -577,7 +583,7 @@ def render_open_interest_movers(sample_date, movers, expirations=()):
     if not movers:
         lines.append(escape_markdown("No comparable contracts with a valid current bid/ask."))
     else:
-        rows = ["ΔOI       Type    Contract                               Mid            Est."]
+        rows = ["ΔOI       Current OI  Type    Contract                               Mid            Est."]
         for item in movers:
             direction = "🟢" if item["change"] > 0 else "🔴"
             option_type = "CALL" if re.search(r"C\d{8}$", item["instrument"]) else "PUT" if re.search(r"P\d{8}$", item["instrument"]) else "OPT"
@@ -585,7 +591,8 @@ def render_open_interest_movers(sample_date, movers, expirations=()):
             estimate = ("+" if item["estimated_notional"] > 0 else "-") + _money(abs(item["estimated_notional"]))
             midpoint = _money(item["midpoint"])
             description = _option_description(item["instrument"], item["underlying"])
-            rows.append(f"{direction} {item['change']:+8,}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
+            current_oi = "—" if item["current_open_interest"] is None else f"{item['current_open_interest']:,}"
+            rows.append(f"{direction} {item['change']:+8,}  {current_oi:>10}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
         lines.extend(("", code_block("\n".join(rows))))
     for underlying in dict.fromkeys(item["underlying"] for item in expirations):
         lines.extend(("", f"📅 *{escape_markdown(underlying)} open interest by expiration*"))

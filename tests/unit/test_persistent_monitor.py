@@ -286,9 +286,9 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
         {'instrument_id': 'GME261009C00030000', 'underlying': 'GME'},
     ]
     catalog = [
-        {'instrument': contracts[0]['instrument_id'], 'open_interest_change': 100},
-        {'instrument': contracts[1]['instrument_id'], 'open_interest_change': -200},
-        {'instrument': contracts[2]['instrument_id'], 'open_interest_change': 20},
+        {'instrument': contracts[0]['instrument_id'], 'open_interest_change': 100, 'latest_open_interest': 1234},
+        {'instrument': contracts[1]['instrument_id'], 'open_interest_change': -200, 'latest_open_interest': 5678},
+        {'instrument': contracts[2]['instrument_id'], 'open_interest_change': 20, 'latest_open_interest': 90},
     ]
     snapshots = [
         {'symbol': contracts[0]['instrument_id'], 'bid': '2', 'ask': '4'},
@@ -299,10 +299,11 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert [item['instrument'] for item in movers] == ['GME261009C00025000', 'GME261009P00020000']
     assert movers[0]['estimated_notional'] == Decimal('30000')
     assert movers[1]['estimated_notional'] == Decimal('-30000')
+    assert [item['current_open_interest'] for item in movers] == [1234, 5678]
     text = render_open_interest_movers('2026-10-09', movers)
-    assert 'ΔOI       Type' in text
-    assert '🟢     +100  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
-    assert '🔴     -200  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
+    assert 'ΔOI       Current OI  Type' in text
+    assert '🟢     +100       1,234  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
+    assert '🔴     -200       5,678  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
 
 
 def test_oi_notification_summarizes_every_expiration_with_max_pain():
