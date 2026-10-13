@@ -13,7 +13,7 @@ from backend.config import Settings
 from backend.storage import Database, RuleStore, SqliteOutbox
 from backend.storage.monitor import MonitorStore
 from backend.workers.alert_evaluation import PersistentAlertWorker
-from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, open_interest_movers, render_open_interest_movers, tick_items
+from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, expiration_open_interest_summary, open_interest_movers, render_open_interest_movers, render_open_interest_notifications, tick_items
 from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
 
 
@@ -303,6 +303,37 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert 'ΔOI       Type' in text
     assert '🟢     +100  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
     assert '🔴     -200  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
+
+
+def test_oi_notification_summarizes_every_expiration_with_max_pain():
+    catalog = [
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '20', 'latest_open_interest': 100},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '30', 'latest_open_interest': 200},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '20', 'latest_open_interest': 50},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '30', 'latest_open_interest': 300},
+        {'underlying': 'GME', 'expiry': '2026-10-23', 'right': 'CALL', 'strike': '25', 'latest_open_interest': 40},
+        {'underlying': 'GME', 'expiry': '2026-10-23', 'right': 'PUT', 'strike': '25', 'latest_open_interest': 20},
+    ]
+
+    summary = expiration_open_interest_summary(catalog, {'GME': '27.19'})
+
+    assert [item['expiry'] for item in summary] == ['2026-10-16', '2026-10-23']
+    assert summary[0] == {
+        'underlying': 'GME', 'expiry': '2026-10-16', 'call_itm': 100, 'call_otm': 200,
+        'put_itm': 300, 'put_otm': 50, 'max_pain': Decimal('30'),
+        'put_call_ratio': Decimal('350') / Decimal('300'),
+        'price_vs_max_pain': (Decimal('27.19') / Decimal('30') - 1) * 100,
+    }
+    text = render_open_interest_movers('2026-10-13', [], summary)
+    assert '*GME open interest by expiration*' in text
+    assert 'Expiration    C ITM   C OTM   P ITM   P OTM  MaxPain   P/C   Px/MP' in text
+    assert 'Oct 16, 2026' in text and 'Oct 23, 2026' in text
+    assert '  1.17' in text and '  -9.4%' in text
+    many_expirations = [{**summary[0], 'expiry': f'2027-{month:02d}-16'} for month in range(1, 13)] * 3
+    messages = render_open_interest_notifications('2026-10-13', [], many_expirations)
+    assert len(messages) == 3
+    assert all(len(message) < 3900 for message in messages)
+    assert sum(message.count(', 2027') for message in messages) == 36
 
 
 def test_telegram_transport_requests_markdown_v2(monkeypatch):

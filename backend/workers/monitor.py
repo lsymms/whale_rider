@@ -395,15 +395,20 @@ class BackendMonitor:
             queued = False
             today = _new_york_time(datetime.now(UTC)).date().isoformat()
             if remaining == 0 and sample_date == today and self._notification_destination and snapshot_cache:
-                movers = open_interest_movers(contracts, list(snapshot_cache.values()), self.store.open_interest_catalog(contracts), self._oi_top_movers())
+                catalog = self.store.open_interest_catalog(contracts)
+                movers = open_interest_movers(contracts, list(snapshot_cache.values()), catalog, self._oi_top_movers())
+                prices = self.store.option_polling_state(item["instrument_id"] for item in contracts)["underlying_prices"]
+                expirations = expiration_open_interest_summary(catalog, prices)
                 now = datetime.now(UTC)
-                notice = Notification(
-                    notification_id=str(uuid5(NAMESPACE_URL, f"oi-summary:{sample_date}")),
-                    idempotency_key=f"oi-summary:{sample_date}", kind=DeliveryKind.ALERT,
-                    destination_id=self._notification_destination, text=render_open_interest_movers(sample_date, movers),
-                    created_at=now, expires_at=now + timedelta(hours=12),
-                )
-                queued = self._outbox.enqueue(notice).state.value == "pending"
+                messages = render_open_interest_notifications(sample_date, movers, expirations)
+                for index, message in enumerate(messages, start=1):
+                    key = f"oi-summary:{sample_date}:part:{index}"
+                    notice = Notification(
+                        notification_id=str(uuid5(NAMESPACE_URL, key)), idempotency_key=key, kind=DeliveryKind.ALERT,
+                        destination_id=self._notification_destination, text=message,
+                        created_at=now + timedelta(milliseconds=index), expires_at=now + timedelta(hours=12),
+                    )
+                    queued = self._outbox.enqueue(notice).state.value == "pending" or queued
                 self._oi_snapshot_cache.pop(sample_date, None)
             return {"sample_date": sample_date, "requested": len(pending), "saved": saved, "remaining": remaining, "failed_batches": failures, "notification_queued": queued}
 
@@ -527,17 +532,86 @@ def open_interest_movers(contracts, snapshots, catalog, limit=5):
     return positive + negative
 
 
-def render_open_interest_movers(sample_date, movers):
+def expiration_open_interest_summary(catalog, underlying_prices):
+    """Aggregate OI by expiration and calculate max pain from tracked strikes."""
+    grouped = {}
+    for item in catalog:
+        try:
+            underlying = str(item["underlying"]).upper()
+            expiry = str(item["expiry"])
+            right = str(item["right"]).upper()
+            strike = Decimal(str(item["strike"]))
+            open_interest = int(item["latest_open_interest"])
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            continue
+        if not underlying or not expiry or right not in {"CALL", "PUT"} or open_interest < 0:
+            continue
+        grouped.setdefault((underlying, expiry), []).append((right, strike, open_interest))
+    rows = []
+    for (underlying, expiry), contracts in sorted(grouped.items()):
+        try:
+            price = Decimal(str(underlying_prices[underlying]))
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            price = None
+        call_itm = call_otm = put_itm = put_otm = 0
+        for right, strike, oi in contracts:
+            if right == "CALL":
+                if price is not None and strike < price: call_itm += oi
+                else: call_otm += oi
+            else:
+                if price is not None and strike > price: put_itm += oi
+                else: put_otm += oi
+        strikes = sorted({strike for _, strike, _ in contracts})
+        max_pain = min(strikes, key=lambda settlement: sum(oi * max(settlement - strike, Decimal(0)) if right == "CALL" else oi * max(strike - settlement, Decimal(0)) for right, strike, oi in contracts))
+        calls, puts = call_itm + call_otm, put_itm + put_otm
+        ratio = None if calls == 0 else Decimal(puts) / Decimal(calls)
+        price_vs_max_pain = None if price is None or max_pain == 0 else (price / max_pain - 1) * 100
+        rows.append({"underlying": underlying, "expiry": expiry, "call_itm": call_itm, "call_otm": call_otm,
+                     "put_itm": put_itm, "put_otm": put_otm, "max_pain": max_pain,
+                     "put_call_ratio": ratio, "price_vs_max_pain": price_vs_max_pain})
+    return rows
+
+
+def render_open_interest_movers(sample_date, movers, expirations=()):
     lines = [f"📊 *Open interest top movers — {escape_markdown(sample_date)}*", "_Estimated notional = OI change × current midpoint × 100_"]
     if not movers:
-        return "\n".join((*lines, escape_markdown("No comparable contracts with a valid current bid/ask.")))
-    rows = ["ΔOI       Type    Contract                               Mid            Est."]
-    for item in movers:
-        direction = "🟢" if item["change"] > 0 else "🔴"
-        option_type = "CALL" if re.search(r"C\d{8}$", item["instrument"]) else "PUT" if re.search(r"P\d{8}$", item["instrument"]) else "OPT"
-        type_marker = "🔵" if option_type == "CALL" else "🟣" if option_type == "PUT" else "⚪"
-        estimate = ("+" if item["estimated_notional"] > 0 else "-") + _money(abs(item["estimated_notional"]))
-        midpoint = _money(item["midpoint"])
-        description = _option_description(item["instrument"], item["underlying"])
-        rows.append(f"{direction} {item['change']:+8,}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
-    return "\n".join((*lines, "", code_block("\n".join(rows))))
+        lines.append(escape_markdown("No comparable contracts with a valid current bid/ask."))
+    else:
+        rows = ["ΔOI       Type    Contract                               Mid            Est."]
+        for item in movers:
+            direction = "🟢" if item["change"] > 0 else "🔴"
+            option_type = "CALL" if re.search(r"C\d{8}$", item["instrument"]) else "PUT" if re.search(r"P\d{8}$", item["instrument"]) else "OPT"
+            type_marker = "🔵" if option_type == "CALL" else "🟣" if option_type == "PUT" else "⚪"
+            estimate = ("+" if item["estimated_notional"] > 0 else "-") + _money(abs(item["estimated_notional"]))
+            midpoint = _money(item["midpoint"])
+            description = _option_description(item["instrument"], item["underlying"])
+            rows.append(f"{direction} {item['change']:+8,}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
+        lines.extend(("", code_block("\n".join(rows))))
+    for underlying in dict.fromkeys(item["underlying"] for item in expirations):
+        lines.extend(("", f"📅 *{escape_markdown(underlying)} open interest by expiration*"))
+        rows = ["Expiration    C ITM   C OTM   P ITM   P OTM  MaxPain   P/C   Px/MP"]
+        for item in (row for row in expirations if row["underlying"] == underlying):
+            expiry = datetime.strptime(item["expiry"], "%Y-%m-%d").strftime("%b %d, %Y")
+            ratio = "—" if item["put_call_ratio"] is None else f"{item['put_call_ratio']:.2f}"
+            variance = "—" if item["price_vs_max_pain"] is None else f"{item['price_vs_max_pain']:+.1f}%"
+            rows.append(f"{expiry:<12} {item['call_itm']:>7,} {item['call_otm']:>7,} {item['put_itm']:>7,} {item['put_otm']:>7,} {item['max_pain']:>8,g} {ratio:>5} {variance:>7}")
+        lines.append(code_block("\n".join(rows)))
+    return "\n".join(lines)
+
+
+def render_open_interest_notifications(sample_date, movers, expirations):
+    """Keep each MarkdownV2 message comfortably below Telegram's text limit."""
+    messages = [render_open_interest_movers(sample_date, movers)]
+    for underlying in dict.fromkeys(item["underlying"] for item in expirations):
+        underlying_rows = [item for item in expirations if item["underlying"] == underlying]
+        for page, start in enumerate(range(0, len(underlying_rows), 24), start=1):
+            chunk = underlying_rows[start:start + 24]
+            message = render_open_interest_movers(sample_date, [], chunk).split("\n\n", 1)[-1]
+            if len(underlying_rows) > 24:
+                lines = message.splitlines()
+                lines[0] += f" _{escape_markdown(f'page {page}')}_"
+                message = "\n".join(lines)
+            if len(message) > 3900:
+                raise ValueError("open-interest expiration table exceeded Telegram message size")
+            messages.append(message)
+    return tuple(messages)
