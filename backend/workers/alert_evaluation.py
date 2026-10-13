@@ -13,6 +13,7 @@ from backend.domain.market import EventKind, Journal, NormalizedMarketEvent
 from backend.domain.notifications import DeliveryKind, Notification
 from backend.storage import RuleStore, SqliteOutbox
 from backend.storage.alerts import StoredRule
+from backend.workers.telegram_markdown import alert_color_marker, escape_markdown
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +72,7 @@ class PersistentAlertWorker:
 
 def build_rule(stored: StoredRule) -> tuple[AlertRule, str, timedelta]:
     value = stored.payload
+    alert_color_marker(value.get("notification_color", "blue"))
     rule = AlertRule(
         rule_id=stored.rule_id,
         template=RuleTemplate(str(value["template"])),
@@ -124,14 +126,16 @@ def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: Aler
     observed_text = _timestamp(observed)
     retrieved_text = _timestamp(retrieved)
     ticker = event.underlying if event.asset_type == "stock" else _option_description(event.instrument_id, event.underlying)
+    marker = alert_color_marker(stored.payload.get("notification_color", "blue"))
     return "\n".join((
-        f"Rule: {stored.rule_id}",
-        f"Details: {_rule_details(stored)}",
-        f"Ticker: {ticker}",
-        f"Volume × price: {quantity} × {price} = {notional}",
-        f"Observed: {observed_text}",
-        f"Retrieved: {retrieved_text}",
-        f"Observed-to-retrieved delay: {_duration(event.provenance.received_at - event.event_time)}",
+        f"{marker} *{escape_markdown(stored.rule_id)}*",
+        f"_{escape_markdown(_rule_details(stored))}_",
+        "",
+        f"*Ticker:* {escape_markdown(ticker)}",
+        f"*Volume × price:* {escape_markdown(f'{quantity} × {price} = {notional}')}",
+        f"*Observed:* {escape_markdown(observed_text)}",
+        f"*Retrieved:* {escape_markdown(retrieved_text)}",
+        f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(event.provenance.received_at - event.event_time))}",
     ))
 
 
@@ -182,13 +186,14 @@ def render_test_alert(retrieved_at: datetime) -> str:
     retrieved = _new_york_time(retrieved_at)
     observed = _new_york_time(retrieved_at - timedelta(seconds=1, milliseconds=234))
     return "\n".join((
-        "Rule: Whale Rider notification test",
-        "Details: Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.00",
-        "Ticker: GME $25 Call expiring 10/09/2026",
-        "Volume × price: 10,000 × $25.00 = $250,000.00",
-        f"Observed: {_timestamp(observed)}",
-        f"Retrieved: {_timestamp(retrieved)}",
-        f"Observed-to-retrieved delay: {_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234)))}",
+        "🔵 *Whale Rider notification test*",
+        f"_{escape_markdown('Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.00')}_",
+        "",
+        f"*Ticker:* {escape_markdown('GME $25 Call expiring 10/09/2026')}",
+        f"*Volume × price:* {escape_markdown('10,000 × $25.00 = $250,000.00')}",
+        f"*Observed:* {escape_markdown(_timestamp(observed))}",
+        f"*Retrieved:* {escape_markdown(_timestamp(retrieved))}",
+        f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234))))}",
     ))
 
 

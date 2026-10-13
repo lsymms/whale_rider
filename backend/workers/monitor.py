@@ -10,6 +10,7 @@ from threading import Event, Lock, RLock, Thread
 from uuid import NAMESPACE_URL, uuid5
 import json
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -20,6 +21,7 @@ from backend.workers.alert_evaluation import PersistentAlertWorker, _money, _new
 from backend.adapters.telegram import TelegramAdapter
 from backend.domain.notifications import DeliveryKind, Notification
 from backend.workers.delivery import DeliveryWorker
+from backend.workers.telegram_markdown import code_block, escape_markdown
 
 
 def tick_items(body):
@@ -80,7 +82,7 @@ class BackendMonitor:
     @staticmethod
     def _telegram_transport(token):
         def send(destination, message):
-            body = urllib.parse.urlencode({"chat_id": destination, "text": message}).encode()
+            body = urllib.parse.urlencode({"chat_id": destination, "text": message, "parse_mode": "MarkdownV2"}).encode()
             request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
             try:
                 with urllib.request.urlopen(request, timeout=10) as response:
@@ -526,13 +528,16 @@ def open_interest_movers(contracts, snapshots, catalog, limit=5):
 
 
 def render_open_interest_movers(sample_date, movers):
-    lines = [f"Open interest top movers — {sample_date}", "Estimated notional = OI change × current midpoint × 100"]
+    lines = [f"📊 *Open interest top movers — {escape_markdown(sample_date)}*", "_Estimated notional = OI change × current midpoint × 100_"]
     if not movers:
-        return "\n".join((*lines, "No comparable contracts with a valid current bid/ask."))
+        return "\n".join((*lines, escape_markdown("No comparable contracts with a valid current bid/ask.")))
+    rows = ["ΔOI       Type    Contract                               Mid            Est."]
     for item in movers:
-        sign = "+" if item["change"] > 0 else "-"
-        estimate = _money(abs(item["estimated_notional"]))
+        direction = "🟢" if item["change"] > 0 else "🔴"
+        option_type = "CALL" if re.search(r"C\d{8}$", item["instrument"]) else "PUT" if re.search(r"P\d{8}$", item["instrument"]) else "OPT"
+        type_marker = "🔵" if option_type == "CALL" else "🟣" if option_type == "PUT" else "⚪"
+        estimate = ("+" if item["estimated_notional"] > 0 else "-") + _money(abs(item["estimated_notional"]))
         midpoint = _money(item["midpoint"])
         description = _option_description(item["instrument"], item["underlying"])
-        lines.append(f"{description}\nOI {item['change']:+,} · est. {sign}{estimate} @ {midpoint} midpoint")
-    return "\n".join(lines)
+        rows.append(f"{direction} {item['change']:+8,}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
+    return "\n".join((*lines, "", code_block("\n".join(rows))))

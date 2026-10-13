@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from threading import Event
 import time
+import urllib.parse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -92,9 +93,9 @@ def test_storage_receipts_allow_a03_to_aggregate_distinct_webull_http_ticks(tmp_
 
     history = SqliteOutbox(store.database).history()
     assert len(history) == 1
-    assert 'Rule: gme-whale-stock' in history[0].text
-    assert 'Details: 1-minute aggregate' in history[0].text
-    assert 'Observed-to-retrieved delay:' in history[0].text
+    assert '🔵 *gme\\-whale\\-stock*' in history[0].text
+    assert '_1\\-minute aggregate' in history[0].text
+    assert '*Observed\\-to\\-retrieved delay:*' in history[0].text
 
 
 def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):
@@ -295,8 +296,29 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert movers[0]['estimated_notional'] == Decimal('30000')
     assert movers[1]['estimated_notional'] == Decimal('-30000')
     text = render_open_interest_movers('2026-10-09', movers)
-    assert 'GME $25 Call expiring 10/09/2026' in text and 'OI +100 · est. +$30,000.00 @ $3.00 midpoint' in text
-    assert 'GME $20 Put expiring 10/09/2026' in text and 'OI -200 · est. -$30,000.00 @ $1.50 midpoint' in text
+    assert 'ΔOI       Type' in text
+    assert '🟢     +100  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
+    assert '🔴     -200  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
+
+
+def test_telegram_transport_requests_markdown_v2(monkeypatch):
+    captured = {}
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): return None
+        def read(self): return b'{"ok":true,"result":{"message_id":42}}'
+
+    def urlopen(request, timeout):
+        captured.update(urllib.parse.parse_qs(request.data.decode()))
+        return Response()
+
+    monkeypatch.setattr('backend.workers.monitor.urllib.request.urlopen', urlopen)
+    message_id = BackendMonitor._telegram_transport('token')('chat', '*Readable*')
+
+    assert message_id == '42'
+    assert captured['parse_mode'] == ['MarkdownV2']
+    assert captured['text'] == ['*Readable*']
 
 
 def test_round_strike_bands_follow_underlying_price():

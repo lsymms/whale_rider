@@ -17,6 +17,7 @@ from backend.domain.alerts.engine import AlertEngine, AlertRule, MarketEvent, Ru
 from backend.domain.positions import VersionConflict
 from backend.storage import RuleConflict, RuleNotFound, RuleStore, SqliteOutbox
 from backend.workers.alert_evaluation import render_test_alert
+from backend.workers.telegram_markdown import alert_color_marker
 
 from .service import LocalApiService, decimal_text, parse_datetime, required_text, utc_now
 
@@ -46,7 +47,7 @@ async def test_notification() -> dict[str, object]:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         raise HTTPException(status_code=503, detail={"code": "telegram_not_configured", "message": "Telegram bot token and chat ID are not configured."})
-    body = urllib.parse.urlencode({"chat_id": chat_id, "text": render_test_alert(utc_now())}).encode()
+    body = urllib.parse.urlencode({"chat_id": chat_id, "text": render_test_alert(utc_now()), "parse_mode": "MarkdownV2"}).encode()
     request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
@@ -88,6 +89,7 @@ async def list_rules(request: Request) -> list[dict[str, object]]:
 async def create_rule(payload: dict[str, object], request: Request) -> dict[str, object]:
     try:
         rule_id = required_text(payload, "rule_id")
+        alert_color_marker(payload.get("notification_color", "blue"))
         return rule_view(rules(request).create(rule_id, payload))
     except (ValueError, RuleConflict) as error:
         raise failure(error) from error
@@ -99,6 +101,7 @@ async def revise_rule(rule_id: str, payload: dict[str, object], request: Request
         match = request.headers.get("if-match")
         if match is None:
             raise ValueError("If-Match revision header is required")
+        alert_color_marker(payload.get("notification_color", "blue"))
         return rule_view(rules(request).revise(rule_id, int(match), payload))
     except RuleNotFound as error:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "rule not found"}) from error
