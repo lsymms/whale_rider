@@ -20,7 +20,7 @@ def database(tmp_path: Path) -> Database:
 
 def stock_event(event_id: str = "trade-1"):
     return normalize_execution(
-        {"instrument_id": "NVDA", "underlying": "NVDA", "asset_type": "stock", "event_time": NOW.isoformat(), "quantity": "10000", "quantity_unit": "shares", "price": "100"},
+        {"instrument_id": "NVDA", "underlying": "NVDA", "asset_type": "stock", "event_time": NOW.isoformat(), "quantity": "10000", "quantity_unit": "shares", "price": "100", "side": "B"},
         Provenance("fixture", SourceMode.REPLAY, NOW, NOW, "hash-" + event_id, event_id, True),
     )
 
@@ -35,7 +35,7 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     option_rule = {**rule(), "asset_type": "option", "universe": ["GME"], "minimum_quantity": "5", "minimum_notional": "1", "notification_color": "red"}
     RuleStore(db).create("gme-option", option_rule)
     event = normalize_execution(
-        {"instrument_id": "GME261002C00005000", "underlying": "GME", "asset_type": "option", "event_time": NOW.isoformat(), "quantity": "5", "price": "10", "price_multiplier": "100"},
+        {"instrument_id": "GME261002C00005000", "underlying": "GME", "asset_type": "option", "event_time": NOW.isoformat(), "quantity": "5", "price": "10", "price_multiplier": "100", "side": "S"},
         Provenance("fixture", SourceMode.REPLAY, retrieved, retrieved, "option-hash", "option-trade-1", True),
     )
 
@@ -45,7 +45,9 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     assert "🔴 *gme\\-option*" in result[0].notification.text
     assert "_Single trade threshold · Options · GME · volume ≥ 5 · notional ≥ $1\\.00_" in result[0].notification.text
     assert "*Ticker:* GME $5 Call expiring 10/02/2026" in result[0].notification.text
-    assert "*Volume × price:* 5 × $10\\.00 \\= *$5,000\\.00*" in result[0].notification.text
+    assert "*Side:* 🔴 Sell" in result[0].notification.text
+    assert "*Volume × price:* 5 × $10\\.00" in result[0].notification.text
+    assert "*💰 Notional: $5,000\\.00*" in result[0].notification.text
     assert "*Observed:* 09/15/2026 10:30:00\\.000 AM EDT" in result[0].notification.text
     assert "*Retrieved:* 09/15/2026 10:31:01\\.234 AM EDT" in result[0].notification.text
     assert "*Observed\\-to\\-retrieved delay:* 1m 1\\.234s" in result[0].notification.text
@@ -62,7 +64,9 @@ def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delive
     assert first[0].notification is not None and first[0].notification.state is DeliveryState.PENDING
     assert "🔵 *large\\-nvda*" in first[0].notification.text
     assert "*Ticker:* NVDA" in first[0].notification.text
-    assert "*Volume × price:* 10,000 × $100\\.00 \\= *$1,000,000\\.00*" in first[0].notification.text
+    assert "*Side:* 🟢 Buy" in first[0].notification.text
+    assert "*Volume × price:* 10,000 × $100\\.00" in first[0].notification.text
+    assert "*💰 Notional: $1,000,000\\.00*" in first[0].notification.text
     second = worker.process_event(appended, now=NOW + timedelta(seconds=1))
     assert second[0].notification is None and second[0].outcome is not None and second[0].outcome.code.value == "duplicate"
     restarted = PersistentAlertWorker(RuleStore(db), outbox)
@@ -80,6 +84,20 @@ def test_new_york_observed_time_uses_est_and_edt() -> None:
     assert (summer.hour, summer.tzname()) == (11, "EDT")
 
 
+def test_unknown_provider_side_is_rendered_as_neutral(tmp_path: Path) -> None:
+    db = database(tmp_path)
+    RuleStore(db).create("neutral-nvda", rule())
+    event = normalize_execution(
+        {"instrument_id": "NVDA", "underlying": "NVDA", "asset_type": "stock", "event_time": NOW.isoformat(), "quantity": "10000", "price": "100", "side": "G"},
+        Provenance("fixture", SourceMode.REPLAY, NOW, NOW, "neutral-hash", "neutral-trade", True),
+    )
+
+    result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=NOW)
+
+    assert result[0].notification is not None
+    assert "*Side:* ⚪ Neutral" in result[0].notification.text
+
+
 def test_delivery_test_uses_the_alert_notification_format() -> None:
     text = render_test_alert(NOW)
     assert text.splitlines()[:4] == [
@@ -88,6 +106,8 @@ def test_delivery_test_uses_the_alert_notification_format() -> None:
         "",
         "*Ticker:* GME $25 Call expiring 10/09/2026",
     ]
+    assert "*Side:* 🟢 Buy" in text
+    assert "*💰 Notional: $250,000\\.00*" in text
     assert "*Observed\\-to\\-retrieved delay:* 1\\.234s" in text
 
 

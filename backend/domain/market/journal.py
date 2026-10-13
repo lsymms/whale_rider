@@ -76,6 +76,7 @@ class NormalizedMarketEvent:
     quantity_unit: str | None = None
     price: Decimal | None = None
     price_multiplier: Decimal | None = None
+    side: str = "Neutral"
     correction_of_provider_event_id: str | None = None
     gap_start: datetime | None = None
     gap_end: datetime | None = None
@@ -88,6 +89,8 @@ class NormalizedMarketEvent:
             raise ValueError("instrument_id and underlying are required")
         if self.asset_type not in {"stock", "option"}:
             raise ValueError("asset_type must be stock or option")
+        if self.side not in {"Buy", "Sell", "Neutral"}:
+            raise ValueError("side must be Buy, Sell, or Neutral")
         object.__setattr__(self, "event_time", _aware(self.event_time, "event_time"))
         if self.kind is EventKind.EXECUTION:
             if self.quantity is None or self.price is None or self.quantity_unit is None:
@@ -130,6 +133,8 @@ def normalize_execution(payload: Mapping[str, object], provenance: Provenance) -
     if not isinstance(raw_time, datetime):
         raise ValueError("event_time must be an ISO timestamp")
     multiplier = payload.get("price_multiplier")
+    side_code = str(payload.get("side", "N")).strip().upper()
+    side = "Buy" if side_code in {"B", "BUY"} else "Sell" if side_code in {"S", "SELL"} else "Neutral"
     return NormalizedMarketEvent(
         kind=EventKind.EXECUTION,
         instrument_id=str(payload.get("instrument_id", "")),
@@ -141,6 +146,7 @@ def normalize_execution(payload: Mapping[str, object], provenance: Provenance) -
         quantity_unit=str(payload.get("quantity_unit", unit)),
         price=_decimal(payload.get("price"), "price"),
         price_multiplier=None if multiplier is None else _decimal(multiplier, "price_multiplier"),
+        side=side,
     )
 
 

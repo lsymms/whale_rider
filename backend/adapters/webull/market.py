@@ -47,6 +47,7 @@ def normalize_webull_tick(payload: Mapping[str, Any], *, asset_type: str, receiv
         "quantity": payload.get("quantity", payload.get("size", payload.get("volume"))),
         "price": payload.get("price"),
         "price_multiplier": payload.get("price_multiplier", payload.get("multiplier")),
+        "side": payload.get("side", "N"),
     }
     identity_reliable = bool(payload.get("identity_reliable", False) and event_id)
     # Scope the fallback identity because option tick payloads can omit their
