@@ -45,7 +45,7 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     assert "🔴 *gme\\-option*" in result[0].notification.text
     assert "_Single trade threshold · Options · GME · volume ≥ 5 · notional ≥ $1\\.00_" in result[0].notification.text
     assert "*Ticker:* GME $5 Call expiring 10/02/2026" in result[0].notification.text
-    assert "*Volume × price:* 5 × $10\\.00 \\= $5,000\\.00" in result[0].notification.text
+    assert "*Volume × price:* 5 × $10\\.00 \\= *$5,000\\.00*" in result[0].notification.text
     assert "*Observed:* 09/15/2026 10:30:00\\.000 AM EDT" in result[0].notification.text
     assert "*Retrieved:* 09/15/2026 10:31:01\\.234 AM EDT" in result[0].notification.text
     assert "*Observed\\-to\\-retrieved delay:* 1m 1\\.234s" in result[0].notification.text
@@ -62,7 +62,7 @@ def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delive
     assert first[0].notification is not None and first[0].notification.state is DeliveryState.PENDING
     assert "🔵 *large\\-nvda*" in first[0].notification.text
     assert "*Ticker:* NVDA" in first[0].notification.text
-    assert "*Volume × price:* 10,000 × $100\\.00 \\= $1,000,000\\.00" in first[0].notification.text
+    assert "*Volume × price:* 10,000 × $100\\.00 \\= *$1,000,000\\.00*" in first[0].notification.text
     second = worker.process_event(appended, now=NOW + timedelta(seconds=1))
     assert second[0].notification is None and second[0].outcome is not None and second[0].outcome.code.value == "duplicate"
     restarted = PersistentAlertWorker(RuleStore(db), outbox)
