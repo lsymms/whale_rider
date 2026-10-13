@@ -51,6 +51,8 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     assert "*Observed:* 09/15/2026 10:30:00\\.000 AM EDT" in result[0].notification.text
     assert "*Retrieved:* 09/15/2026 10:31:01\\.234 AM EDT" in result[0].notification.text
     assert "*Observed\\-to\\-retrieved delay:* 1m 1\\.234s" in result[0].notification.text
+    fields = result[0].notification.text.splitlines()[3:]
+    assert [line.split(":", 1)[0] for line in fields] == ["*Ticker", "*💰 Notional", "*Volume × price", "*Side", "*Observed", "*Retrieved", "*Observed\\-to\\-retrieved delay"]
 
 
 def test_persisted_active_rule_enqueues_once_and_cooldown_prevents_second_delivery(tmp_path: Path) -> None:
@@ -109,6 +111,8 @@ def test_delivery_test_uses_the_alert_notification_format() -> None:
     assert "*Side:* 🟢 Buy" in text
     assert "*💰 Notional: $250,000\\.00*" in text
     assert "*Observed\\-to\\-retrieved delay:* 1\\.234s" in text
+    fields = text.splitlines()[3:]
+    assert [line.split(":", 1)[0] for line in fields] == ["*Ticker", "*💰 Notional", "*Volume × price", "*Side", "*Observed", "*Retrieved", "*Observed\\-to\\-retrieved delay"]
 
 
 def test_offline_fake_telegram_delivery_retries_then_sends(tmp_path: Path) -> None:

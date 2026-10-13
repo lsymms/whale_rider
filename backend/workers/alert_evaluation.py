@@ -132,13 +132,13 @@ def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: Aler
         f"_{escape_markdown(_rule_details(stored))}_",
         "",
         f"*Ticker:* {escape_markdown(ticker)}",
+        f"*💰 Notional: {escape_markdown(notional)}*",
+        f"*Volume × price:* {escape_markdown(f'{quantity} × {price}')}",
     ]
     if stored.payload.get("template") == "A01":
         side_marker = "🟢" if event.side == "Buy" else "🔴" if event.side == "Sell" else "⚪"
         lines.append(f"*Side:* {side_marker} {event.side}")
     lines.extend((
-        f"*Volume × price:* {escape_markdown(f'{quantity} × {price}')}",
-        f"*💰 Notional: {escape_markdown(notional)}*",
         f"*Observed:* {escape_markdown(observed_text)}",
         f"*Retrieved:* {escape_markdown(retrieved_text)}",
         f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(event.provenance.received_at - event.event_time))}",
@@ -197,9 +197,9 @@ def render_test_alert(retrieved_at: datetime) -> str:
         f"_{escape_markdown('Test notification · Options · GME · volume ≥ 10,000 · notional ≥ $250,000.00')}_",
         "",
         f"*Ticker:* {escape_markdown('GME $25 Call expiring 10/09/2026')}",
-        "*Side:* 🟢 Buy",
-        f"*Volume × price:* {escape_markdown('10,000 × $25.00')}",
         f"*💰 Notional: {escape_markdown('$250,000.00')}*",
+        f"*Volume × price:* {escape_markdown('10,000 × $25.00')}",
+        "*Side:* 🟢 Buy",
         f"*Observed:* {escape_markdown(_timestamp(observed))}",
         f"*Retrieved:* {escape_markdown(_timestamp(retrieved))}",
         f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234))))}",

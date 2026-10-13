@@ -96,6 +96,10 @@ def test_storage_receipts_allow_a03_to_aggregate_distinct_webull_http_ticks(tmp_
     assert '🔵 *gme\\-whale\\-stock*' in history[0].text
     assert '_1\\-minute aggregate' in history[0].text
     assert '*Observed\\-to\\-retrieved delay:*' in history[0].text
+    fields = history[0].text.splitlines()[3:]
+    assert fields[0].startswith('*Ticker:*')
+    assert fields[1].startswith('*💰 Notional:')
+    assert not any(line.startswith('*Side:*') for line in fields)
 
 
 def test_malformed_tick_is_retained_with_raw_metadata(tmp_path):
