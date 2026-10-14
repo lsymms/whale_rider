@@ -13,12 +13,13 @@ import os
 import re
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 
 from backend.adapters.webull.contracts import _contract_items, _choice
 from backend.storage import RuleStore, SqliteOutbox
 from backend.workers.alert_evaluation import PersistentAlertWorker, _money, _new_york_time, _option_description
-from backend.adapters.telegram import TelegramAdapter
+from backend.adapters.telegram import DeliveryRejected, TelegramAdapter
 from backend.domain.notifications import DeliveryKind, Notification
 from backend.workers.delivery import DeliveryWorker
 from backend.workers.telegram_markdown import code_block, escape_markdown
@@ -81,16 +82,40 @@ class BackendMonitor:
 
     @staticmethod
     def _telegram_transport(token):
+        def alert_delivery_failure(destination, detail):
+            text = f"⚠️ Whale Rider notification delivery failed\n{detail}"
+            body = urllib.parse.urlencode({"chat_id": destination, "text": text}).encode()
+            request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                if not payload.get("ok"):
+                    raise OSError(str(payload.get("description") or "Telegram rejected the failure alert"))
+            except Exception as alert_error:
+                print(f"Telegram failure alert could not be delivered: {alert_error}", flush=True)
+
         def send(destination, message):
             body = urllib.parse.urlencode({"chat_id": destination, "text": message, "parse_mode": "MarkdownV2"}).encode()
             request = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body, method="POST")
             try:
                 with urllib.request.urlopen(request, timeout=10) as response:
                     payload = json.loads(response.read().decode("utf-8"))
+            except urllib.error.HTTPError as error:
+                response_text = error.read().decode("utf-8", errors="replace")
+                detail = f"Telegram HTTP {error.code}: {response_text or error.reason}"
+                print(detail, flush=True)
+                if 400 <= error.code < 500 and error.code != 429:
+                    alert_delivery_failure(destination, detail)
+                    raise DeliveryRejected(detail) from error
+                raise OSError(detail) from error
             except Exception as error:
+                print(f"Telegram delivery error: {error}", flush=True)
                 raise OSError(str(error)) from error
             if not payload.get("ok"):
-                raise OSError("Telegram rejected the alert message")
+                detail = f"Telegram rejected the notification: {payload.get('description') or 'unknown error'}"
+                print(detail, flush=True)
+                alert_delivery_failure(destination, detail)
+                raise DeliveryRejected(detail)
             return str(payload.get("result", {}).get("message_id", ""))
         return send
 
@@ -397,6 +422,39 @@ class BackendMonitor:
             catalog = self.store.open_interest_catalog(contracts)
             sampled_catalog = [item for item in catalog if item.get("latest_sample_date") == sample_date]
             if sample_date == today and self._notification_destination and sampled_catalog:
+                lead_key = f"oi-summary:{sample_date}:top-movers:v3"
+                try:
+                    self._outbox.get(str(uuid5(NAMESPACE_URL, lead_key)))
+                    lead_exists = True
+                except KeyError:
+                    lead_exists = False
+                if not lead_exists:
+                    changed = {
+                        item["instrument"] for item in sampled_catalog
+                        if item.get("open_interest_change") not in (None, 0) and item["instrument"] not in snapshot_cache
+                    }
+                    changed_contracts = [item for item in contracts if item["instrument_id"] in changed]
+                    for start in range(0, len(changed_contracts), 20):
+                        if not limiter.acquire():
+                            break
+                        try:
+                            response = self.client.get_option_snapshots([
+                                item["instrument_id"] for item in changed_contracts[start:start + 20]
+                            ])
+                            if response.status == 429:
+                                limiter.pause(60)
+                                failures += 1
+                                continue
+                            if response.status != 200:
+                                failures += 1
+                                continue
+                            body = response.body
+                            snapshots = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
+                            for item in snapshots:
+                                if isinstance(item, dict) and item.get("symbol"):
+                                    snapshot_cache[str(item["symbol"]).strip().upper()] = item
+                        except Exception:
+                            failures += 1
                 new_strikes = [
                     item for item in catalog
                     if item.get("latest_open_interest") is None
@@ -414,7 +472,7 @@ class BackendMonitor:
                 for index, message in enumerate(messages, start=1):
                     # Version the lead message independently so a formatting fix can
                     # be re-queued without duplicating already delivered tables.
-                    key = f"oi-summary:{sample_date}:top-movers:v2" if index == 1 else f"oi-summary:{sample_date}:part:{index}"
+                    key = lead_key if index == 1 else f"oi-summary:{sample_date}:part:{index}"
                     notice = Notification(
                         notification_id=str(uuid5(NAMESPACE_URL, key)), idempotency_key=key, kind=DeliveryKind.ALERT,
                         destination_id=self._notification_destination, text=message,

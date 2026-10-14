@@ -150,7 +150,7 @@ class Client:
 
     def get_option_snapshots(self, symbols):
         self.calls.append(('option-snapshots', tuple(symbols)))
-        return HttpResponse(200, [{'symbol': symbol, 'open_interest': '123', 'quote_time': '1791452700000'} for symbol in symbols])
+        return HttpResponse(200, [{'symbol': symbol, 'open_interest': '123', 'quote_time': '1791452700000', 'bid': '1', 'ask': '2'} for symbol in symbols])
 
     def get_stock_premarket_bars(self, symbols):
         self.calls.append(('premarket', tuple(symbols)))
@@ -310,6 +310,27 @@ def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path,
     assert 'GME    Oct 02, 2026 PUT      $25.00' in strike_message
 
 
+def test_restart_recovers_current_prices_for_oi_top_movers(tmp_path, monkeypatch):
+    monkeypatch.setenv('TELEGRAM_BOT_TOKEN', 'test-token')
+    monkeypatch.setenv('TELEGRAM_CHAT_ID', 'test-chat')
+    monkeypatch.setattr('backend.workers.monitor._new_york_time', lambda _: datetime(2026, 10, 14, 10, tzinfo=UTC))
+    store = store_at(tmp_path)
+    contract = {'instrument_id': 'GME261002C00025000', 'underlying': 'GME'}
+    store.save_settings({'option_contracts': [contract]})
+    store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '100'}], '2026-10-13', '2026-10-13T14:00:00+00:00')
+    store.save_open_interest([contract], [{'symbol': contract['instrument_id'], 'open_interest': '150'}], '2026-10-14', '2026-10-14T14:00:00+00:00')
+    client = Client()
+    monitor = BackendMonitor(store, client, interval=.01)
+
+    result = monitor.collect_open_interest('2026-10-14')
+
+    assert result['requested'] == 0
+    assert ('option-snapshots', (contract['instrument_id'],)) in client.calls
+    lead = next(item for item in SqliteOutbox(store.database).history() if 'Open interest top movers' in item.text)
+    assert 'GME $25 Call expiring 10/02/2026' in lead.text
+    assert '+50' in lead.text and '$7,500.00' in lead.text
+
+
 def test_oi_movers_rank_positive_and_negative_estimated_notional():
     contracts = [
         {'instrument_id': 'GME261009C00025000', 'underlying': 'GME'},
@@ -387,6 +408,35 @@ def test_telegram_transport_requests_markdown_v2(monkeypatch):
     assert message_id == '42'
     assert captured['parse_mode'] == ['MarkdownV2']
     assert captured['text'] == ['*Readable*']
+
+
+def test_telegram_transport_logs_rejection_and_sends_plain_text_alert(monkeypatch, capsys):
+    requests = []
+
+    class Response:
+        def __init__(self, body): self.body = body
+        def __enter__(self): return self
+        def __exit__(self, *_): return None
+        def read(self): return self.body
+
+    responses = iter([
+        Response(b'{"ok":false,"description":"Bad Request: can not parse entities"}'),
+        Response(b'{"ok":true,"result":{"message_id":43}}'),
+    ])
+
+    def urlopen(request, timeout):
+        requests.append(urllib.parse.parse_qs(request.data.decode()))
+        return next(responses)
+
+    monkeypatch.setattr('backend.workers.monitor.urllib.request.urlopen', urlopen)
+
+    with pytest.raises(PermissionError, match='can not parse entities'):
+        BackendMonitor._telegram_transport('token')('chat', '*Broken')
+
+    assert 'can not parse entities' in capsys.readouterr().out
+    assert requests[0]['parse_mode'] == ['MarkdownV2']
+    assert 'parse_mode' not in requests[1]
+    assert requests[1]['text'][0].startswith('⚠️ Whale Rider notification delivery failed')
 
 
 def test_round_strike_bands_follow_underlying_price():
