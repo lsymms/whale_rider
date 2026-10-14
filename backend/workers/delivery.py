@@ -7,6 +7,11 @@ from backend.adapters.telegram import DeliveryRejected, TelegramAdapter
 from backend.domain.notifications import DurableOutbox, Notification
 
 
+def _is_bad_request(error: OSError) -> bool:
+    detail = str(error).lower()
+    return "bad request" in detail or "http 400" in detail
+
+
 class DeliveryWorker:
     def __init__(self, outbox: DurableOutbox, telegram: TelegramAdapter) -> None:
         self._outbox = outbox
@@ -23,5 +28,6 @@ class DeliveryWorker:
         except TimeoutError as error:
             return self._outbox.mark_failure(item.notification_id, "timeout_after_send", str(error), now)
         except OSError as error:
-            return self._outbox.mark_failure(item.notification_id, "transient", str(error), now)
+            failure = "permanent" if _is_bad_request(error) else "transient"
+            return self._outbox.mark_failure(item.notification_id, failure, str(error), now)
         return self._outbox.mark_sent(item.notification_id, message_id)

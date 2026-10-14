@@ -79,3 +79,22 @@ def test_worker_delivers_explicit_test_only_with_fake_transport(tmp_path: Path) 
     adapter = TelegramAdapter(lambda *_: "telegram-123", test_destination_id="test-chat", test_delivery_enabled=True, live_delivery_enabled=False)
     result = DeliveryWorker(outbox, adapter).deliver_one(NOW)
     assert result is not None and result.state is DeliveryState.SENT and result.external_message_id == "telegram-123"
+
+
+@pytest.mark.parametrize("detail", [
+    "Telegram HTTP 400: malformed payload",
+    "Bad Request: can't parse entities",
+])
+def test_worker_does_not_retry_bad_request_errors(tmp_path: Path, detail: str) -> None:
+    outbox = DurableOutbox(tmp_path / "outbox.json")
+    outbox.enqueue(notice())
+
+    def rejected(*_):
+        raise OSError(detail)
+
+    adapter = TelegramAdapter(rejected, test_destination_id="chat-1", test_delivery_enabled=True, live_delivery_enabled=True)
+    result = DeliveryWorker(outbox, adapter).deliver_one(NOW)
+
+    assert result is not None and result.state is DeliveryState.DEAD
+    assert result.last_error == detail
+    assert outbox.lease_next(NOW + timedelta(hours=1)) is None
