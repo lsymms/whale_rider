@@ -412,7 +412,9 @@ class BackendMonitor:
                     new_strikes=new_strikes,
                 )
                 for index, message in enumerate(messages, start=1):
-                    key = f"oi-summary:{sample_date}:part:{index}"
+                    # Version the lead message independently so a formatting fix can
+                    # be re-queued without duplicating already delivered tables.
+                    key = f"oi-summary:{sample_date}:top-movers:v2" if index == 1 else f"oi-summary:{sample_date}:part:{index}"
                     notice = Notification(
                         notification_id=str(uuid5(NAMESPACE_URL, key)), idempotency_key=key, kind=DeliveryKind.ALERT,
                         destination_id=self._notification_destination, text=message,
@@ -589,7 +591,8 @@ def expiration_open_interest_summary(catalog, underlying_prices):
 
 
 def render_open_interest_movers(sample_date, movers, expirations=(), coverage=None):
-    lines = [f"📊 *Open interest top movers — {escape_markdown(sample_date)}*", "_Estimated notional = OI change × current midpoint × 100_"]
+    estimate_note = escape_markdown("Estimated notional = OI change × current midpoint × 100")
+    lines = [f"📊 *Open interest top movers — {escape_markdown(sample_date)}*", f"_{estimate_note}_"]
     if coverage is not None:
         sampled, tracked = coverage
         unavailable = tracked - sampled

@@ -332,6 +332,7 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert movers[1]['estimated_notional'] == Decimal('-30000')
     assert [item['current_open_interest'] for item in movers] == [1234, 5678]
     text = render_open_interest_movers('2026-10-09', movers)
+    assert '_Estimated notional \\= OI change × current midpoint × 100_' in text
     assert 'ΔOI       Current OI  Type' in text
     assert '🟢     +100       1,234  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
     assert '🔴     -200       5,678  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
