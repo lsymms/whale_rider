@@ -279,6 +279,37 @@ def test_backend_can_collect_open_interest_for_an_explicit_date(tmp_path):
     assert store.open_interest_history('GME261002C00025000')[0]['open_interest'] == 123
 
 
+def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv('TELEGRAM_BOT_TOKEN', 'test-token')
+    monkeypatch.setenv('TELEGRAM_CHAT_ID', 'test-chat')
+    monkeypatch.setattr('backend.workers.monitor._new_york_time', lambda _: datetime(2026, 10, 14, 10, tzinfo=UTC))
+    store = store_at(tmp_path)
+    contracts = [
+        {'instrument_id': 'GME261002C00025000', 'underlying': 'GME'},
+        {'instrument_id': 'GME261002P00025000', 'underlying': 'GME'},
+    ]
+    store.save_settings({'option_contracts': contracts})
+
+    class PartialClient(Client):
+        def get_option_snapshots(self, symbols):
+            return HttpResponse(200, [{'symbol': symbols[0], 'open_interest': '123', 'quote_time': '1791452700000'}])
+
+    monitor = BackendMonitor(store, PartialClient(), interval=.01)
+    today = '2026-10-14'
+
+    result = monitor.collect_open_interest(today)
+
+    assert result['saved'] == 1
+    assert result['remaining'] == 1
+    assert result['notification_queued'] is True
+    messages = SqliteOutbox(store.database).history()
+    assert messages
+    assert 'Coverage: 1 of 2 tracked contracts; 1 unavailable for this update' in messages[-1].text.replace('\\', '')
+    strike_message = next(item.text for item in messages if 'New strikes awaiting first OI comparison' in item.text)
+    assert 'GME    Oct 02, 2026 CALL     $25.00' in strike_message
+    assert 'GME    Oct 02, 2026 PUT      $25.00' in strike_message
+
+
 def test_oi_movers_rank_positive_and_negative_estimated_notional():
     contracts = [
         {'instrument_id': 'GME261009C00025000', 'underlying': 'GME'},

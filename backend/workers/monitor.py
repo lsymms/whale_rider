@@ -394,13 +394,23 @@ class BackendMonitor:
             remaining = len(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
             queued = False
             today = _new_york_time(datetime.now(UTC)).date().isoformat()
-            if remaining == 0 and sample_date == today and self._notification_destination and snapshot_cache:
-                catalog = self.store.open_interest_catalog(contracts)
-                movers = open_interest_movers(contracts, list(snapshot_cache.values()), catalog, self._oi_top_movers())
+            catalog = self.store.open_interest_catalog(contracts)
+            sampled_catalog = [item for item in catalog if item.get("latest_sample_date") == sample_date]
+            if sample_date == today and self._notification_destination and sampled_catalog:
+                new_strikes = [
+                    item for item in catalog
+                    if item.get("latest_open_interest") is None
+                    or (item.get("latest_sample_date") == sample_date and item.get("open_interest_change") is None)
+                ]
+                movers = open_interest_movers(contracts, list(snapshot_cache.values()), sampled_catalog, self._oi_top_movers())
                 prices = self.store.option_polling_state(item["instrument_id"] for item in contracts)["underlying_prices"]
-                expirations = expiration_open_interest_summary(catalog, prices)
+                expirations = expiration_open_interest_summary(sampled_catalog, prices)
                 now = datetime.now(UTC)
-                messages = render_open_interest_notifications(sample_date, movers, expirations)
+                messages = render_open_interest_notifications(
+                    sample_date, movers, expirations,
+                    coverage=(len(sampled_catalog), len(contracts)),
+                    new_strikes=new_strikes,
+                )
                 for index, message in enumerate(messages, start=1):
                     key = f"oi-summary:{sample_date}:part:{index}"
                     notice = Notification(
@@ -578,8 +588,15 @@ def expiration_open_interest_summary(catalog, underlying_prices):
     return rows
 
 
-def render_open_interest_movers(sample_date, movers, expirations=()):
+def render_open_interest_movers(sample_date, movers, expirations=(), coverage=None):
     lines = [f"📊 *Open interest top movers — {escape_markdown(sample_date)}*", "_Estimated notional = OI change × current midpoint × 100_"]
+    if coverage is not None:
+        sampled, tracked = coverage
+        unavailable = tracked - sampled
+        coverage_text = f"Coverage: {sampled:,} of {tracked:,} tracked contracts"
+        if unavailable:
+            coverage_text += f"; {unavailable:,} unavailable for this update"
+        lines.append(f"_{escape_markdown(coverage_text)}_")
     if not movers:
         lines.append(escape_markdown("No comparable contracts with a valid current bid/ask."))
     else:
@@ -606,9 +623,9 @@ def render_open_interest_movers(sample_date, movers, expirations=()):
     return "\n".join(lines)
 
 
-def render_open_interest_notifications(sample_date, movers, expirations):
+def render_open_interest_notifications(sample_date, movers, expirations, coverage=None, new_strikes=()):
     """Keep each MarkdownV2 message comfortably below Telegram's text limit."""
-    messages = [render_open_interest_movers(sample_date, movers)]
+    messages = [render_open_interest_movers(sample_date, movers, coverage=coverage)]
     for underlying in dict.fromkeys(item["underlying"] for item in expirations):
         underlying_rows = [item for item in expirations if item["underlying"] == underlying]
         for page, start in enumerate(range(0, len(underlying_rows), 24), start=1):
@@ -621,4 +638,21 @@ def render_open_interest_notifications(sample_date, movers, expirations):
             if len(message) > 3900:
                 raise ValueError("open-interest expiration table exceeded Telegram message size")
             messages.append(message)
+    strike_rows = []
+    for item in sorted(new_strikes, key=lambda row: (row.get("underlying") or "", row.get("expiry") or "", row.get("right") or "", Decimal(str(row.get("strike") or 0)))):
+        try:
+            expiry = datetime.strptime(item["expiry"], "%Y-%m-%d").strftime("%b %d, %Y")
+            strike = f"${Decimal(str(item['strike'])):,.2f}"
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            continue
+        strike_rows.append(f"{item['underlying']:<6.6} {expiry:<12} {item['right']:<4.4} {strike:>10}")
+    for page, start in enumerate(range(0, len(strike_rows), 60), start=1):
+        title = "🆕 *New strikes awaiting first OI comparison*"
+        if len(strike_rows) > 60:
+            title += f" _{escape_markdown(f'page {page}')}_"
+        table = "Underlying Expiration   Type     Strike\n" + "\n".join(strike_rows[start:start + 60])
+        message = f"{title}\n{code_block(table)}"
+        if len(message) > 3900:
+            raise ValueError("new-strike table exceeded Telegram message size")
+        messages.append(message)
     return tuple(messages)
