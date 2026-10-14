@@ -661,7 +661,7 @@ def render_open_interest_movers(sample_date, movers, expirations=(), coverage=No
     if not movers:
         lines.append(escape_markdown("No comparable contracts with a valid current bid/ask."))
     else:
-        rows = ["ΔOI       Current OI  Type    Contract                               Mid            Est."]
+        rows = ["ΔOI  Current OI        Type   Contract                                       Mid    Est. Notional"]
         for item in movers:
             direction = "🟢" if item["change"] > 0 else "🔴"
             option_type = "CALL" if re.search(r"C\d{8}$", item["instrument"]) else "PUT" if re.search(r"P\d{8}$", item["instrument"]) else "OPT"
@@ -670,7 +670,7 @@ def render_open_interest_movers(sample_date, movers, expirations=(), coverage=No
             midpoint = _money(item["midpoint"])
             description = _option_description(item["instrument"], item["underlying"])
             current_oi = "—" if item["current_open_interest"] is None else f"{item['current_open_interest']:,}"
-            rows.append(f"{direction} {item['change']:+8,}  {current_oi:>10}  {type_marker} {option_type:<4}  {description:<36.36}  {midpoint:>8}  {estimate:>14}")
+            rows.append(f"{direction} {item['change']:+12,} {current_oi:>11}  {type_marker} {option_type:<4}  {description:<34.34}{midpoint:>8} {estimate:>15}")
         lines.extend(("", code_block("\n".join(rows))))
     for underlying in dict.fromkeys(item["underlying"] for item in expirations):
         lines.extend(("", f"📅 *{escape_markdown(underlying)} open interest by expiration*"))
@@ -679,7 +679,7 @@ def render_open_interest_movers(sample_date, movers, expirations=(), coverage=No
             expiry = datetime.strptime(item["expiry"], "%Y-%m-%d").strftime("%b %d, %Y")
             ratio = "—" if item["put_call_ratio"] is None else f"{item['put_call_ratio']:.2f}"
             variance = "—" if item["price_vs_max_pain"] is None else f"{item['price_vs_max_pain']:+.1f}%"
-            rows.append(f"{expiry:<12} {item['call_itm']:>7,} {item['call_otm']:>7,} {item['put_itm']:>7,} {item['put_otm']:>7,} {item['max_pain']:>8,g} {ratio:>5} {variance:>7}")
+            rows.append(f"{expiry:<12} {item['call_itm']:>7,} {item['call_otm']:>7,} {item['put_itm']:>7,} {item['put_otm']:>7,} {item['max_pain']:<9.2f}{ratio:>4} {variance:>7}")
         lines.append(code_block("\n".join(rows)))
     return "\n".join(lines)
 
@@ -706,7 +706,7 @@ def render_open_interest_notifications(sample_date, movers, expirations, coverag
             strike = f"${Decimal(str(item['strike'])):,.2f}"
         except (KeyError, InvalidOperation, TypeError, ValueError):
             continue
-        strike_rows.append(f"{item['underlying']:<6.6} {expiry:<12} {item['right']:<4.4} {strike:>10}")
+        strike_rows.append(f"{item['underlying']:<10.10} {expiry:<12} {item['right']:<4.4} {strike:>10}")
     for page, start in enumerate(range(0, len(strike_rows), 60), start=1):
         title = "🆕 *New strikes awaiting first OI comparison*"
         if len(strike_rows) > 60:

@@ -306,8 +306,8 @@ def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path,
     assert messages
     assert 'Coverage: 1 of 2 tracked contracts; 1 unavailable for this update' in messages[-1].text.replace('\\', '')
     strike_message = next(item.text for item in messages if 'New strikes awaiting first OI comparison' in item.text)
-    assert 'GME    Oct 02, 2026 CALL     $25.00' in strike_message
-    assert 'GME    Oct 02, 2026 PUT      $25.00' in strike_message
+    assert 'GME        Oct 02, 2026 CALL     $25.00' in strike_message
+    assert 'GME        Oct 02, 2026 PUT      $25.00' in strike_message
 
 
 def test_restart_recovers_current_prices_for_oi_top_movers(tmp_path, monkeypatch):
@@ -354,9 +354,9 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert [item['current_open_interest'] for item in movers] == [1234, 5678]
     text = render_open_interest_movers('2026-10-09', movers)
     assert '_Estimated notional \\= OI change × current midpoint × 100_' in text
-    assert 'ΔOI       Current OI  Type' in text
-    assert '🟢     +100       1,234  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
-    assert '🔴     -200       5,678  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
+    assert 'ΔOI  Current OI        Type   Contract                                       Mid    Est. Notional' in text
+    assert '🟢         +100       1,234  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
+    assert '🔴         -200       5,678  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
 
 
 def test_oi_notification_summarizes_every_expiration_with_max_pain():
@@ -382,6 +382,7 @@ def test_oi_notification_summarizes_every_expiration_with_max_pain():
     assert '*GME open interest by expiration*' in text
     assert 'Expiration    C ITM   C OTM   P ITM   P OTM  MaxPain   P/C   Px/MP' in text
     assert 'Oct 16, 2026' in text and 'Oct 23, 2026' in text
+    assert 'Oct 16, 2026     100     200     300      50 30.00    1.17   -9.4%' in text
     assert '  1.17' in text and '  -9.4%' in text
     many_expirations = [{**summary[0], 'expiry': f'2027-{month:02d}-16'} for month in range(1, 13)] * 3
     messages = render_open_interest_notifications('2026-10-13', [], many_expirations)
