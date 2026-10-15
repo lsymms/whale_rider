@@ -310,8 +310,8 @@ def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path,
     assert messages
     assert 'Coverage: 1 of 2 tracked contracts; 1 unavailable for this update' in messages[-1].text.replace('\\', '')
     strike_message = next(item.text for item in messages if '*New Strikes*' in item.text)
-    assert 'GME        Oct 02, 2026 PUT      $25.00' in strike_message
-    assert 'GME        Oct 02, 2026 CALL     $25.00' not in strike_message
+    assert 'GME' in strike_message and 'Oct 02, 2026' in strike_message and 'PUT' in strike_message and '$25.00' in strike_message
+    assert 'CALL' not in strike_message
     assert [item['instrument'] for item in store.new_option_contracts(today, (row['instrument_id'] for row in contracts))] == [contracts[1]['instrument_id']]
 
 
@@ -359,9 +359,12 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert [item['current_open_interest'] for item in movers] == [1234, 5678]
     text = render_open_interest_movers('2026-10-09', movers)
     assert '_Estimated notional \\= OI change × current midpoint × 100_' in text
-    assert 'ΔOI  Current OI        Type   Contract                                       Mid    Est. Notional' in text
-    assert '🟢         +100       1,234  🔵 CALL' in text and 'GME $25 Call expiring 10/09/2026' in text and '+$30,000.00' in text
-    assert '🔴         -200       5,678  🟣 PUT' in text and 'GME $20 Put expiring 10/09/2026' in text and '-$30,000.00' in text
+    assert all(marker not in text for marker in ('🟢', '🔴', '🔵', '🟣', '⚪'))
+    table_lines = text.split('```')[1].strip('\n').splitlines()
+    assert len({len(line) for line in table_lines}) == 1
+    assert all(header in table_lines[0] for header in ('ΔOI', 'Current OI', 'Type', 'Contract', 'Mid', 'Est. Notional'))
+    assert '+100' in table_lines[1] and '1,234' in table_lines[1] and 'CALL' in table_lines[1] and 'GME $25 Call expiring 10/09/2026' in table_lines[1] and '+$30,000.00' in table_lines[1]
+    assert '-200' in table_lines[2] and '5,678' in table_lines[2] and 'PUT' in table_lines[2] and 'GME $20 Put expiring 10/09/2026' in table_lines[2] and '-$30,000.00' in table_lines[2]
 
 
 def test_oi_notification_summarizes_every_expiration_with_max_pain():
@@ -385,10 +388,11 @@ def test_oi_notification_summarizes_every_expiration_with_max_pain():
     }
     text = render_open_interest_movers('2026-10-13', [], summary)
     assert '*GME open interest by expiration*' in text
-    assert 'Expiration    C ITM   C OTM   P ITM   P OTM  MaxPain   P/C   Px/MP' in text
+    assert all(header in text for header in ('Expiration', 'C ITM', 'C OTM', 'P ITM', 'P OTM', 'MaxPain', 'P/C', 'Px/MP'))
     assert 'Oct 16, 2026' in text and 'Oct 23, 2026' in text
-    assert 'Oct 16, 2026     100     200     300      50 30.00    1.17   -9.4%' in text
-    assert '  1.17' in text and '  -9.4%' in text
+    table_lines = text.split('```')[1].strip('\n').splitlines()
+    assert len({len(line) for line in table_lines}) == 1
+    assert all(value in table_lines[1] for value in ('Oct 16, 2026', '100', '200', '300', '50', '30.00', '1.17', '-9.4%'))
     many_expirations = [{**summary[0], 'expiry': f'2027-{month:02d}-16'} for month in range(1, 13)] * 3
     messages = render_open_interest_notifications('2026-10-13', [], many_expirations)
     assert len(messages) == 3
