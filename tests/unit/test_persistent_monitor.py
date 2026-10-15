@@ -361,7 +361,7 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
     assert '_Estimated notional \\= OI change × current midpoint × 100_' in text
     assert all(marker not in text for marker in ('🟢', '🔴', '🔵', '🟣', '⚪'))
     table_lines = text.split('```')[1].strip('\n').splitlines()
-    assert len({len(line) for line in table_lines}) == 1
+    assert all('   ' not in line for line in table_lines)
     assert all(header in table_lines[0] for header in ('ΔOI', 'Current OI', 'Type', 'Contract', 'Mid', 'Est. Notional'))
     assert '+100' in table_lines[1] and '1,234' in table_lines[1] and 'CALL' in table_lines[1] and 'GME $25 Call expiring 10/09/2026' in table_lines[1] and '+$30,000.00' in table_lines[1]
     assert '-200' in table_lines[2] and '5,678' in table_lines[2] and 'PUT' in table_lines[2] and 'GME $20 Put expiring 10/09/2026' in table_lines[2] and '-$30,000.00' in table_lines[2]
@@ -391,7 +391,7 @@ def test_oi_notification_summarizes_every_expiration_with_max_pain():
     assert all(header in text for header in ('Expiration', 'C ITM', 'C OTM', 'P ITM', 'P OTM', 'MaxPain', 'P/C', 'Px/MP'))
     assert 'Oct 16, 2026' in text and 'Oct 23, 2026' in text
     table_lines = text.split('```')[1].strip('\n').splitlines()
-    assert len({len(line) for line in table_lines}) == 1
+    assert all('   ' not in line for line in table_lines)
     assert all(value in table_lines[1] for value in ('Oct 16, 2026', '100', '200', '300', '50', '30.00', '1.17', '-9.4%'))
     many_expirations = [{**summary[0], 'expiry': f'2027-{month:02d}-16'} for month in range(1, 13)] * 3
     messages = render_open_interest_notifications('2026-10-13', [], many_expirations)

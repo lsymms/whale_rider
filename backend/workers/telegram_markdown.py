@@ -46,6 +46,9 @@ def code_table(columns, rows) -> str:
         cells = []
         for value, (_, justification), width in zip(row, definitions, widths):
             cells.append(value.rjust(width) if justification == "right" else value.ljust(width))
-        return "  ".join(cells)
+        # Width padding and the separator can accumulate into large visual gaps.
+        # Telegram's monospace block remains easier to scan when every gap is
+        # capped at the two-space column separator requested by the UI.
+        return re.sub(r" {3,}", "  ", "  ".join(cells)).rstrip()
 
     return code_block("\n".join([render([header for header, _ in definitions]), *(render(row) for row in values)]))
