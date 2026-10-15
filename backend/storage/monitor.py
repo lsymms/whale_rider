@@ -198,6 +198,57 @@ class MonitorStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def record_option_contracts(self, contracts, discovered_at=None, discovery_date=None):
+        """Persist chain membership and mark inserts after an underlying's baseline as new."""
+        discovered_at = discovered_at or datetime.now(UTC).isoformat()
+        discovery_date = discovery_date or discovered_at[:10]
+        grouped = {}
+        for item in contracts:
+            instrument = str(item.get("instrument_id", "")).strip().upper()
+            underlying = str(item.get("underlying", "")).strip().upper()
+            if instrument and underlying:
+                grouped.setdefault(underlying, []).append((instrument, item))
+        inserted = []
+        with closing(self.database.connect()) as db, db:
+            for underlying, items in grouped.items():
+                has_baseline = db.execute(
+                    "SELECT 1 FROM option_contract_catalog WHERE underlying=? LIMIT 1", (underlying,)
+                ).fetchone() is not None
+                for instrument, item in items:
+                    existing = db.execute(
+                        "SELECT 1 FROM option_contract_catalog WHERE instrument=?", (instrument,)
+                    ).fetchone()
+                    if existing is None:
+                        db.execute(
+                            "INSERT INTO option_contract_catalog VALUES(?,?,?,?,?,?,?,?,?)",
+                            (instrument, underlying, item.get("expiry"), item.get("right"), item.get("strike"),
+                             json.dumps(item.get("metadata", {}), default=str), discovered_at, discovered_at,
+                             discovery_date if has_baseline else None),
+                        )
+                        inserted.append(instrument)
+                    else:
+                        db.execute(
+                            "UPDATE option_contract_catalog SET underlying=?,expiry=?,right=?,strike=?,metadata_json=?,last_seen_at=? WHERE instrument=?",
+                            (underlying, item.get("expiry"), item.get("right"), item.get("strike"),
+                             json.dumps(item.get("metadata", {}), default=str), discovered_at, instrument),
+                        )
+        return inserted
+
+    def new_option_contracts(self, sample_date, instruments=()):
+        identifiers = list(dict.fromkeys(instruments))
+        with closing(self.database.connect()) as db:
+            if identifiers:
+                db.execute("CREATE TEMP TABLE new_contract_scope(instrument TEXT PRIMARY KEY)")
+                db.executemany("INSERT INTO new_contract_scope VALUES(?)", [(value,) for value in identifiers])
+                rows = db.execute(
+                    "SELECT instrument,underlying,expiry,right,strike FROM option_contract_catalog "
+                    "WHERE new_on_date=? AND instrument IN (SELECT instrument FROM new_contract_scope) "
+                    "ORDER BY underlying,expiry,right,CAST(strike AS REAL)", (sample_date,),
+                ).fetchall()
+            else:
+                rows = []
+        return [dict(row) for row in rows]
+
     def has_ingestion_history(self, asset, instrument):
         with closing(self.database.connect()) as db:
             return db.execute("SELECT 1 FROM tick_ingestion_state WHERE asset_type=? AND instrument=?", (asset, instrument)).fetchone() is not None

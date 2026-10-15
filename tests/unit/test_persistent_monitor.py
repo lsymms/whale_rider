@@ -289,6 +289,10 @@ def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path,
         {'instrument_id': 'GME261002P00025000', 'underlying': 'GME'},
     ]
     store.save_settings({'option_contracts': contracts})
+    call = {**contracts[0], 'expiry': '2026-10-02', 'right': 'CALL', 'strike': '25'}
+    put = {**contracts[1], 'expiry': '2026-10-02', 'right': 'PUT', 'strike': '25'}
+    store.record_option_contracts([call], '2026-10-13T13:00:00+00:00', '2026-10-13')
+    store.record_option_contracts([call, put], '2026-10-14T13:00:00+00:00', '2026-10-14')
 
     class PartialClient(Client):
         def get_option_snapshots(self, symbols):
@@ -305,9 +309,10 @@ def test_daily_oi_report_is_queued_when_some_contracts_are_unavailable(tmp_path,
     messages = SqliteOutbox(store.database).history()
     assert messages
     assert 'Coverage: 1 of 2 tracked contracts; 1 unavailable for this update' in messages[-1].text.replace('\\', '')
-    strike_message = next(item.text for item in messages if 'New strikes awaiting first OI comparison' in item.text)
-    assert 'GME        Oct 02, 2026 CALL     $25.00' in strike_message
+    strike_message = next(item.text for item in messages if '*New Strikes*' in item.text)
     assert 'GME        Oct 02, 2026 PUT      $25.00' in strike_message
+    assert 'GME        Oct 02, 2026 CALL     $25.00' not in strike_message
+    assert [item['instrument'] for item in store.new_option_contracts(today, (row['instrument_id'] for row in contracts))] == [contracts[1]['instrument_id']]
 
 
 def test_restart_recovers_current_prices_for_oi_top_movers(tmp_path, monkeypatch):

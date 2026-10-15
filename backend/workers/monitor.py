@@ -194,6 +194,10 @@ class BackendMonitor:
                     with self._lock:
                         self._chains[symbol] = contracts
                         self._discovery_errors.pop(symbol, None)
+                    discovered_at = datetime.now(UTC)
+                    self.store.record_option_contracts(
+                        contracts, discovered_at.isoformat(), _new_york_time(discovered_at).date().isoformat()
+                    )
                     self.store.enrich_contracts(contracts)
                     due[symbol] = time.monotonic() + 900
                 except Exception as error:
@@ -455,11 +459,9 @@ class BackendMonitor:
                                     snapshot_cache[str(item["symbol"]).strip().upper()] = item
                         except Exception:
                             failures += 1
-                new_strikes = [
-                    item for item in catalog
-                    if item.get("latest_open_interest") is None
-                    or (item.get("latest_sample_date") == sample_date and item.get("open_interest_change") is None)
-                ]
+                new_strikes = self.store.new_option_contracts(
+                    sample_date, (item["instrument_id"] for item in contracts)
+                )
                 movers = open_interest_movers(contracts, list(snapshot_cache.values()), sampled_catalog, self._oi_top_movers())
                 prices = self.store.option_polling_state(item["instrument_id"] for item in contracts)["underlying_prices"]
                 expirations = expiration_open_interest_summary(sampled_catalog, prices)
@@ -708,7 +710,7 @@ def render_open_interest_notifications(sample_date, movers, expirations, coverag
             continue
         strike_rows.append(f"{item['underlying']:<10.10} {expiry:<12} {item['right']:<4.4} {strike:>10}")
     for page, start in enumerate(range(0, len(strike_rows), 60), start=1):
-        title = "🆕 *New strikes awaiting first OI comparison*"
+        title = "🆕 *New Strikes*"
         if len(strike_rows) > 60:
             title += f" _{escape_markdown(f'page {page}')}_"
         table = "Underlying Expiration   Type     Strike\n" + "\n".join(strike_rows[start:start + 60])
