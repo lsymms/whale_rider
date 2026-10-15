@@ -620,11 +620,13 @@ def expiration_open_interest_summary(catalog, underlying_prices):
             right = str(item["right"]).upper()
             strike = Decimal(str(item["strike"]))
             open_interest = int(item["latest_open_interest"])
+            change = item.get("open_interest_change")
+            change = None if change is None else int(change)
         except (KeyError, InvalidOperation, TypeError, ValueError):
             continue
         if not underlying or not expiry or right not in {"CALL", "PUT"} or open_interest < 0:
             continue
-        grouped.setdefault((underlying, expiry), []).append((right, strike, open_interest))
+        grouped.setdefault((underlying, expiry), []).append((right, strike, open_interest, change))
     rows = []
     for (underlying, expiry), contracts in sorted(grouped.items()):
         try:
@@ -632,20 +634,30 @@ def expiration_open_interest_summary(catalog, underlying_prices):
         except (KeyError, InvalidOperation, TypeError, ValueError):
             price = None
         call_itm = call_otm = put_itm = put_otm = 0
-        for right, strike, oi in contracts:
+        call_change = put_change = 0
+        call_change_known = put_change_known = False
+        for right, strike, oi, change in contracts:
             if right == "CALL":
                 if price is not None and strike < price: call_itm += oi
                 else: call_otm += oi
+                if change is not None:
+                    call_change += change
+                    call_change_known = True
             else:
                 if price is not None and strike > price: put_itm += oi
                 else: put_otm += oi
-        strikes = sorted({strike for _, strike, _ in contracts})
-        max_pain = min(strikes, key=lambda settlement: sum(oi * max(settlement - strike, Decimal(0)) if right == "CALL" else oi * max(strike - settlement, Decimal(0)) for right, strike, oi in contracts))
+                if change is not None:
+                    put_change += change
+                    put_change_known = True
+        strikes = sorted({strike for _, strike, _, _ in contracts})
+        max_pain = min(strikes, key=lambda settlement: sum(oi * max(settlement - strike, Decimal(0)) if right == "CALL" else oi * max(strike - settlement, Decimal(0)) for right, strike, oi, _ in contracts))
         calls, puts = call_itm + call_otm, put_itm + put_otm
         ratio = None if calls == 0 else Decimal(puts) / Decimal(calls)
         price_vs_max_pain = None if price is None or max_pain == 0 else (price / max_pain - 1) * 100
         rows.append({"underlying": underlying, "expiry": expiry, "call_itm": call_itm, "call_otm": call_otm,
-                     "put_itm": put_itm, "put_otm": put_otm, "max_pain": max_pain,
+                     "call_oi_change": call_change if call_change_known else None,
+                     "put_itm": put_itm, "put_otm": put_otm,
+                     "put_oi_change": put_change if put_change_known else None, "max_pain": max_pain,
                      "put_call_ratio": ratio, "price_vs_max_pain": price_vs_max_pain})
     return rows
 
@@ -682,11 +694,15 @@ def render_open_interest_movers(sample_date, movers, expirations=(), coverage=No
             expiry = datetime.strptime(item["expiry"], "%Y-%m-%d").strftime("%b %d, %Y")
             ratio = "—" if item["put_call_ratio"] is None else f"{item['put_call_ratio']:.2f}"
             variance = "—" if item["price_vs_max_pain"] is None else f"{item['price_vs_max_pain']:+.1f}%"
-            rows.append((expiry, f"{item['call_itm']:,}", f"{item['call_otm']:,}", f"{item['put_itm']:,}",
-                         f"{item['put_otm']:,}", f"{item['max_pain']:.2f}", ratio, variance))
+            call_change = "—" if item["call_oi_change"] is None else f"{item['call_oi_change']:+,}"
+            put_change = "—" if item["put_oi_change"] is None else f"{item['put_oi_change']:+,}"
+            rows.append((expiry, f"{item['call_itm']:,}", f"{item['call_otm']:,}", call_change,
+                         f"{item['put_itm']:,}", f"{item['put_otm']:,}", put_change,
+                         f"{item['max_pain']:.2f}", ratio, variance))
         lines.append(code_table(
-            (("Expiration", "left"), ("C ITM", "right"), ("C OTM", "right"), ("P ITM", "right"),
-             ("P OTM", "right"), ("MaxPain", "right"), ("P/C", "right"), ("Px/MP", "right")), rows,
+            (("Expiration", "left"), ("C ITM", "right"), ("C OTM", "right"), ("C ΔOI", "right"),
+             ("P ITM", "right"), ("P OTM", "right"), ("P ΔOI", "right"), ("MaxPain", "right"),
+             ("P/C", "right"), ("Px/MP", "right")), rows,
         ))
     return "\n".join(lines)
 

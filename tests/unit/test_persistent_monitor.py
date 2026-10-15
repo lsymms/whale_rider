@@ -369,10 +369,10 @@ def test_oi_movers_rank_positive_and_negative_estimated_notional():
 
 def test_oi_notification_summarizes_every_expiration_with_max_pain():
     catalog = [
-        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '20', 'latest_open_interest': 100},
-        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '30', 'latest_open_interest': 200},
-        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '20', 'latest_open_interest': 50},
-        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '30', 'latest_open_interest': 300},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '20', 'latest_open_interest': 100, 'open_interest_change': 10},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'CALL', 'strike': '30', 'latest_open_interest': 200, 'open_interest_change': -5},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '20', 'latest_open_interest': 50, 'open_interest_change': 7},
+        {'underlying': 'GME', 'expiry': '2026-10-16', 'right': 'PUT', 'strike': '30', 'latest_open_interest': 300, 'open_interest_change': -20},
         {'underlying': 'GME', 'expiry': '2026-10-23', 'right': 'CALL', 'strike': '25', 'latest_open_interest': 40},
         {'underlying': 'GME', 'expiry': '2026-10-23', 'right': 'PUT', 'strike': '25', 'latest_open_interest': 20},
     ]
@@ -382,17 +382,18 @@ def test_oi_notification_summarizes_every_expiration_with_max_pain():
     assert [item['expiry'] for item in summary] == ['2026-10-16', '2026-10-23']
     assert summary[0] == {
         'underlying': 'GME', 'expiry': '2026-10-16', 'call_itm': 100, 'call_otm': 200,
-        'put_itm': 300, 'put_otm': 50, 'max_pain': Decimal('30'),
+        'call_oi_change': 5, 'put_itm': 300, 'put_otm': 50, 'put_oi_change': -13, 'max_pain': Decimal('30'),
         'put_call_ratio': Decimal('350') / Decimal('300'),
         'price_vs_max_pain': (Decimal('27.19') / Decimal('30') - 1) * 100,
     }
     text = render_open_interest_movers('2026-10-13', [], summary)
     assert '*GME open interest by expiration*' in text
-    assert all(header in text for header in ('Expiration', 'C ITM', 'C OTM', 'P ITM', 'P OTM', 'MaxPain', 'P/C', 'Px/MP'))
+    assert all(header in text for header in ('Expiration', 'C ITM', 'C OTM', 'C ΔOI', 'P ITM', 'P OTM', 'P ΔOI', 'MaxPain', 'P/C', 'Px/MP'))
     assert 'Oct 16, 2026' in text and 'Oct 23, 2026' in text
     table_lines = text.split('```')[1].strip('\n').splitlines()
     assert all('   ' not in line for line in table_lines)
-    assert all(value in table_lines[1] for value in ('Oct 16, 2026', '100', '200', '300', '50', '30.00', '1.17', '-9.4%'))
+    assert all(value in table_lines[1] for value in ('Oct 16, 2026', '100', '200', '+5', '300', '50', '-13', '30.00', '1.17', '-9.4%'))
+    assert table_lines[2].count('—') == 2
     many_expirations = [{**summary[0], 'expiry': f'2027-{month:02d}-16'} for month in range(1, 13)] * 3
     messages = render_open_interest_notifications('2026-10-13', [], many_expirations)
     assert len(messages) == 3
