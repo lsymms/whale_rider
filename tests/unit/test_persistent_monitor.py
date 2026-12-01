@@ -13,7 +13,7 @@ from backend.config import Settings
 from backend.storage import Database, RuleStore, SqliteOutbox
 from backend.storage.monitor import MonitorStore
 from backend.workers.alert_evaluation import PersistentAlertWorker
-from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, _prioritized_contract, _round_near_money, expiration_open_interest_summary, open_interest_movers, render_open_interest_movers, render_open_interest_notifications, tick_items
+from backend.workers.monitor import BackendMonitor, SlidingWindowLimiter, expiration_open_interest_summary, open_interest_movers, render_open_interest_movers, render_open_interest_notifications, tick_items
 from backend.adapters.webull.probe import HttpResponse, WebullClient, WebullCredentials
 
 
@@ -216,32 +216,9 @@ def test_history_requests_use_verified_maximums_and_v3():
     assert tick_items({'result': [tick('x')]}) == [tick('x')]
 
 
-def test_option_priority_orders_active_then_round_strikes_then_oldest():
-    now = datetime(2026, 10, 8, 16, tzinfo=UTC)
-    contracts = [
-        {'instrument_id': 'ACTIVE', 'underlying': 'GME', 'strike': '23'},
-        {'instrument_id': 'ROUND', 'underlying': 'GME', 'strike': '25'},
-        {'instrument_id': 'OLD', 'underlying': 'GME', 'strike': '24'},
-    ]
-    state = {
-        'activity': {'ACTIVE': {'count': 100, 'latest': '2026-10-08T15:59:00+00:00'}, 'OLD': {'count': 1, 'latest': '2026-10-01T00:00:00+00:00'}},
-        'refreshed': {}, 'underlying_prices': {'GME': '24.64'},
-    }
-    refreshed = {
-        'ACTIVE': now - timedelta(minutes=2),
-        'ROUND': now - timedelta(minutes=3),
-        'OLD': now - timedelta(minutes=20),
-    }
-    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'ACTIVE'
-    del state['activity']['ACTIVE']
-    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'OLD'
-    state['activity'].clear()
-    assert _prioritized_contract(contracts, state, refreshed, now)['instrument_id'] == 'ROUND'
-
-
 def test_option_polling_state_uses_persisted_activity_refresh_and_latest_stock_price(tmp_path):
     store = store_at(tmp_path)
-    store.ingest('option', 'GME-C', 'GME', [tick('option-one'), tick('option-two')], metadata={'multiplier': '100'})
+    store.ingest('option', 'GME-C', 'GME', [tick('option-one', time=datetime.now(UTC).isoformat()), tick('option-two', time=datetime.now(UTC).isoformat())], metadata={'multiplier': '100'})
     store.ingest('stock', 'GME', 'GME', [tick('newer', time='1790705206000', price='24.64'), tick('older', time='1790705205000', price='20')])
     store.record_coverage('option', 'GME-C', {'last_attempt_at': '2026-10-08T15:00:00+00:00'})
 
@@ -450,16 +427,6 @@ def test_telegram_transport_logs_rejection_and_sends_plain_text_alert(monkeypatc
     assert requests[1]['text'][0].startswith('⚠️ Whale Rider notification delivery failed')
 
 
-def test_round_strike_bands_follow_underlying_price():
-    contract = lambda strike: {'strike': str(strike), 'metadata': {}}
-    assert _round_near_money(contract(5), '8')
-    assert _round_near_money(contract(25), '24.64')
-    assert not _round_near_money(contract(24), '24.64')
-    assert _round_near_money(contract(120), '125')
-    assert not _round_near_money(contract(125), '125')
-    assert not _round_near_money(contract(25), '100')  # outside the 50% band
-
-
 def test_sliding_window_limiter_blocks_requests_beyond_internal_cap():
     stop = Event()
     limiter = SlidingWindowLimiter(2, 60, stop)
@@ -576,3 +543,260 @@ def test_upgrade_seeds_receipts_and_empty_successful_history(tmp_path):
     assert store.has_ingestion_history('stock', 'AAPL')
     assert store.has_ingestion_history('option', 'AAPL-C')
     assert store.ingest('stock', 'AAPL', 'AAPL', [tick('one')]) == 0
+
+
+def test_option_rotation_covers_all_982_contracts_before_repeating_and_skips_trade_scan(tmp_path):
+    from threading import Lock, Thread
+
+    store = store_at(tmp_path)
+    contracts = [{"instrument_id": f"GME-C{i:04}", "underlying": "GME"} for i in range(982)]
+    calls, sources, checkpoints = [], [], {}
+    call_lock = Lock()
+    store.option_polling_state = lambda _: pytest.fail("Scheduling must not scan trades")
+    store.option_polling_coverage = lambda ids: {key: value for key, value in checkpoints.items() if key in ids}
+    store.has_ingestion_history = lambda *_: True
+    store.record_coverage = lambda asset, identifier, value: checkpoints.update({identifier: value})
+
+    def ingest(asset, identifier, underlying, ticks, **kwargs):
+        sources.append((identifier, kwargs["source"]))
+        return 0
+
+    store.ingest = ingest
+
+    class RotationClient:
+        def get_option_ticks(self, identifier):
+            with call_lock:
+                calls.append(identifier)
+                if len(calls) >= len(contracts) + 6:
+                    monitor._stop.set()
+            # A failed contract still consumes one turn and cannot block the sweep.
+            return HttpResponse(500 if identifier == "GME-C0001" else 200, {"result": []})
+
+    monitor = BackendMonitor(store, RotationClient())
+    monitor.resolved_options = lambda: contracts
+    monitor._option_limiter.acquire = lambda: not monitor._stop.is_set()
+    monitor._started = datetime.now(UTC).isoformat()
+    thread = Thread(target=monitor._poll_options)
+    thread.start()
+    try:
+        until(lambda: len(calls) >= len(contracts) + 6, timeout=20)
+    finally:
+        monitor._stop.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert len(set(calls[:982])) == 982
+    assert set(calls[:982]) == {item["instrument_id"] for item in contracts}
+    assert len(set(calls[982:])) == len(calls[982:])
+    assert checkpoints["GME-C0001"]["state"] == "failed"
+    assert sources[0][1] == "restart_catchup"
+    assert any(source == "polled" for _, source in sources)
+    assert monitor._option_completed_sweeps >= 1
+    assert monitor._option_sweep_seconds is not None
+
+
+def test_restart_rotation_checks_never_polled_then_oldest_and_keeps_success_on_failure(tmp_path):
+    from threading import Thread
+
+    store = store_at(tmp_path)
+    contracts = [{"instrument_id": name, "underlying": "GME"} for name in ("RECENT", "OLD", "NEVER")]
+    old = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    store.record_coverage("option", "OLD", {"state": "available_window", "last_attempt_at": old})
+    store.record_coverage("option", "RECENT", {"state": "available_window", "last_attempt_at": datetime.now(UTC).isoformat()})
+    calls = []
+
+    class RestartClient:
+        def get_option_ticks(self, identifier):
+            calls.append(identifier)
+            if len(calls) == 3:
+                monitor._stop.set()
+            return HttpResponse(500, {})
+
+    monitor = BackendMonitor(store, RestartClient())
+    monitor._option_workers = 1
+    monitor.resolved_options = lambda: contracts
+    thread = Thread(target=monitor._poll_options)
+    thread.start()
+    try:
+        until(lambda: len(calls) == 3)
+    finally:
+        monitor._stop.set()
+        thread.join(5)
+    assert calls == ["NEVER", "OLD", "RECENT"]
+    assert monitor._option_coverage["OLD"]["last_success_at"] == old
+    assert monitor._option_coverage["OLD"]["state"] == "failed"
+
+
+def test_option_health_reports_stale_coverage_even_when_requests_succeed(tmp_path):
+    now = datetime.now(UTC)
+    store = store_at(tmp_path)
+    store.save_settings({"option_contracts": [{"instrument_id": "OLD", "underlying": "GME"}, {"instrument_id": "NEW", "underlying": "GME"}]})
+    monitor = BackendMonitor(store, Client())
+    monitor._feeds["options"].update(state="healthy", last_event_at=now.isoformat())
+    monitor._option_coverage = {
+        "OLD": {"state": "available_window", "last_success_at": (now - timedelta(days=54)).isoformat()},
+        "NEW": {"state": "available_window", "last_success_at": now.isoformat()},
+    }
+    monitor._option_in_flight = {"OLD": now - timedelta(minutes=3)}
+    monitor._option_request_times.extend([now - timedelta(seconds=61), now - timedelta(seconds=2)])
+    monitor._option_sweep_started_at = now - timedelta(minutes=10)
+    status = monitor.status()["options"]
+    assert status["state"] == "degraded"
+    assert status["oldest_contract"] == "OLD"
+    assert status["oldest_success_age_seconds"] >= 54 * 86400
+    assert status["requests_last_minute"] == 1
+    assert status["stalled_workers"] == 1
+    assert "overdue" in status["coverage_warning"]
+    assert "behind schedule" in status["coverage_warning"]
+    assert "stalled" in status["coverage_warning"]
+    # Successful empty responses still count as checked coverage.
+    monitor._option_coverage["OLD"] = {"state": "available_window", "last_success_at": now.isoformat(), "received_ticks": 0}
+    monitor._option_in_flight.clear()
+    monitor._option_sweep_started_at = now
+    assert monitor._option_health({"OLD", "NEW"}, now)["coverage_warning"] is None
+    assert monitor._option_health({"OLD", "NEVER"}, now)["unpolled_contracts"] == 1
+
+
+def test_polling_checkpoints_do_not_read_trade_rows(tmp_path):
+    store = store_at(tmp_path)
+    store.record_coverage("option", "GME-C", {"state": "available_window", "last_attempt_at": datetime.now(UTC).isoformat()})
+    with closing(store.database.connect()) as db, db:
+        db.execute("DROP TABLE watched_ticks")
+    assert list(store.option_polling_coverage(["GME-C"])) == ["GME-C"]
+    assert store.option_polling_coverage([]) == {}
+
+
+def test_option_restart_recovers_the_missed_gme_block_once(tmp_path):
+    store = store_at(tmp_path)
+    instrument = "GME290119C00032000"
+    contract = {"instrument_id": instrument, "underlying": "GME", "metadata": {"multiplier": "100"}}
+    # Existing ingestion receipts must survive a restart and overlap with the catch-up window.
+    existing = tick("earlier", "1")
+    store.ingest("option", instrument, "GME", [existing], metadata=contract["metadata"])
+    RuleStore(store.database).create("gme-block", {
+        "template": "A01", "asset_type": "option", "universe": ["GME"],
+        "minimum_quantity": "1000", "minimum_notional": "100000",
+        "destination_id": "test-chat", "expires_after_seconds": "60",
+    })
+
+    class CatchupClient:
+        def get_option_ticks(self, identifier):
+            assert identifier == instrument
+            return HttpResponse(200, {"result": [
+                {"volume": "5000", "time": "1796060834501", "price": "6.31", "side": "NS"}, existing,
+            ]})
+
+    monitor = BackendMonitor(store, CatchupClient())
+    monitor._poll_one_option(contract)
+    assert monitor._option_coverage[instrument]["ingestion_mode"] == "restart_catchup"
+    assert monitor._option_coverage[instrument]["appended_ticks"] == 1
+    monitor._poll_one_option(contract)
+    assert monitor._option_coverage[instrument]["appended_ticks"] == 0
+    messages = SqliteOutbox(store.database).history()
+    assert len(messages) == 1
+    assert "3,155,000" in messages[0].text
+    assert "GME $32 Call expiring 01/19/2029" in messages[0].text
+
+
+@pytest.mark.parametrize("asset,instrument", [("stock", "GME"), ("option", "GME290119C00032000")])
+def test_triggered_alert_fetches_current_bid_ask_without_extra_timing_and_reuses_quote(tmp_path, asset, instrument):
+    from backend.domain.market import Provenance, SourceMode, normalize_execution
+    from backend.workers.telegram_markdown import escape_markdown
+
+    store = store_at(tmp_path)
+    for name in ("large", "block"):
+        RuleStore(store.database).create(name, {
+            "template": "A01", "asset_type": asset, "universe": ["GME"],
+            "minimum_quantity": "1000", "minimum_notional": "100000",
+            "destination_id": "test-chat", "expires_after_seconds": "60",
+        })
+    calls = []
+
+    class Quotes:
+        def fetch(self, symbol):
+            calls.append(symbol)
+            return HttpResponse(200, [{"symbol": symbol, "bid": "26.225", "ask": "26.235",
+                "bid_size": "0", "ask_size": "25", "quote_time": "1796145552930", "delay_minutes": "0"}])
+
+        def get_option_snapshots(self, symbols):
+            assert asset == "option"
+            return self.fetch(symbols[0])
+
+        def validate_stock_symbol(self, symbol):
+            assert asset == "stock"
+            return self.fetch(symbol)
+
+    monitor = BackendMonitor(store, Quotes())
+    now = datetime.now(UTC)
+
+    def event(quantity, identity):
+        return normalize_execution({"instrument_id": instrument, "underlying": "GME", "asset_type": asset,
+            "event_time": "2026-11-30T17:47:14.501+00:00", "quantity": quantity, "price": "26.23", "price_multiplier": "100"},
+            Provenance("webull", SourceMode.POLLED, now, now, identity, identity, True))
+
+    monitor._alert_worker.process_event(event("1", "small"), now=now)
+    assert calls == []  # No snapshot request for trades that do not trigger a rule.
+    results = monitor._alert_worker.process_event(event("5000", "large"), now=now)
+    assert len(calls) == 1 and len(results) == 2
+    for result in results:
+        text = result.notification.text
+        for label, value in (("Bid (current quote)", "$26.225"), ("Ask (current quote)", "$26.235"),
+                             ("Bid size (current quote)", "0"), ("Ask size (current quote)", "25")):
+            assert f"*{escape_markdown(label)}:* {escape_markdown(value)}" in text
+        assert "*Quote context:* Current market quote, not the quote at execution" in text
+        assert "*Quote time:*" not in text
+        assert "*Quote retrieved:*" not in text
+        assert "*Quote delay:*" not in text
+        assert "*Observed:*" in text and "*Retrieved:*" in text
+        assert "*Bid:* Unavailable" not in text
+        assert "*Conditions:* Unavailable" in text
+    # A second qualifying trade in the same polling response reuses the short-lived quote.
+    monitor._alert_worker.process_event(event("5000", "another"), now=now + timedelta(seconds=61))
+    assert len(calls) == 1
+
+
+def test_quote_enrichment_preserves_execution_quotes_and_never_suppresses_alerts(tmp_path):
+    from backend.domain.market import Provenance, SourceMode, normalize_execution
+
+    store = store_at(tmp_path)
+    RuleStore(store.database).create("large", {
+        "template": "A01", "asset_type": "stock", "universe": ["GME"],
+        "minimum_quantity": "1000", "minimum_notional": "100000",
+        "destination_id": "test-chat", "expires_after_seconds": "60",
+    })
+    calls = []
+
+    class BrokenQuotes:
+        def validate_stock_symbol(self, symbol):
+            calls.append(symbol)
+            raise TimeoutError("upstream request failed")
+
+    monitor = BackendMonitor(store, BrokenQuotes())
+    now = datetime.now(UTC)
+    event = normalize_execution({"instrument_id": "GME", "underlying": "GME", "asset_type": "stock",
+        "event_time": now.isoformat(), "quantity": "5000", "price": "26.23",
+        "bid": "26.22", "ask": "26.24", "bid_size": "0", "ask_size": "15"},
+        Provenance("webull", SourceMode.POLLED, now, now, "hash", "id", True))
+    assert monitor._enrich_alert_quote(event) == event
+    assert calls == []
+    from dataclasses import replace
+    missing = replace(event, trade_details=())
+    result = monitor._alert_worker.process_event(missing, now=now)[0]
+    assert result.notification is not None
+    assert "quote lookup failed" in result.notification.text
+    assert calls == ["GME"]
+    monitor._alert_quote_cache.clear()
+    monitor._stock_snapshot_limiter.try_acquire = lambda: False
+    limited = monitor._enrich_alert_quote(missing)
+    assert "request limit reached" in dict(limited.trade_details)["quote_lookup"]
+    assert calls == ["GME"]
+
+
+def test_nonblocking_quote_limiter_respects_shared_budget_and_stop():
+    stop = Event()
+    limiter = SlidingWindowLimiter(1, 60, stop)
+    assert limiter.try_acquire()
+    assert not limiter.try_acquire()
+    limiter.pause(60)
+    assert not limiter.try_acquire()
+    stop.set()
+    assert not SlidingWindowLimiter(10, 60, stop).try_acquire()

@@ -40,6 +40,7 @@ def normalize_webull_tick(payload: Mapping[str, Any], *, asset_type: str, receiv
     if isinstance(provider_time, (int, float)):
         provider_time = datetime.fromtimestamp(provider_time / (1000 if provider_time > 10_000_000_000 else 1), UTC).isoformat()
     canonical = {
+        **payload,
         "instrument_id": instrument_id or payload.get("instrument_id") or payload.get("symbol"),
         "underlying": underlying or payload.get("underlying") or payload.get("symbol"),
         "asset_type": asset_type,

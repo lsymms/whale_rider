@@ -144,4 +144,24 @@ describe("local browser API client", () => {
     await localApi.optionContractsForExpiry("NVDA", "2026-09-18", fetcher, "/api/v1");
     expect(calls[0][0]).toBe("/api/v1/option-contracts?underlying=NVDA&expiry=2026-09-18");
   });
+
+  it("shows full option coverage health and actual sweep throughput", async () => {
+    const fetcher: FetchLike = async () => response({
+      state: "running", stock_symbols: ["GME"], option_contracts: ["GME290119C00032000"],
+      options: { state: "degraded", requested_contracts: 982, polled_contracts: 6,
+        effective_cycle_seconds: 1071, oldest_contract: "GME290119C00032000",
+        oldest_success_age_seconds: 3600, requests_last_minute: 54,
+        stalled_workers: 0, last_sweep_seconds: 1080, sweep_remaining_contracts: 976,
+        coverage_warning: "Some contracts are overdue for polling" },
+    });
+    const status = await ingestionStatus(fetcher, "/api/v1");
+    const row = feedRows(status)[1].detail;
+    expect(row).toContain("coverage 6/982");
+    expect(row).toContain("54 requests in last minute");
+    expect(row).toContain("last sweep 18 min");
+    expect(row).toContain("976 remaining this sweep");
+    expect(row).toContain("GME290119C00032000: 60 min since successful poll");
+    expect(row).toContain("WARNING: Some contracts are overdue for polling");
+  });
+
 });

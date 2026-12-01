@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
-from math import ceil, floor
 from threading import Event, Lock, RLock, Thread
 from uuid import NAMESPACE_URL, uuid5
 import json
@@ -53,11 +53,22 @@ class BackendMonitor:
         self._option_rate_limit = 27 if environment in {"sandbox", "uat", "test"} else 55
         self._option_workers = 6
         self._option_limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+        self._option_snapshot_limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+        self._stock_snapshot_limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+        self._alert_quote_cache = {}
+        self._option_coverage = {}
+        self._option_in_flight = {}
+        self._option_request_times = deque(maxlen=1000)
+        self._option_last_progress_at = None
+        self._option_sweep_started_at = None
+        self._option_sweep_seconds = None
+        self._option_completed_sweeps = 0
+        self._option_sweep_remaining = 0
         self._oi_collection_lock = Lock()
         self._oi_snapshot_cache = {}
         outbox = SqliteOutbox(store.database)
         self._outbox = outbox
-        self._alert_worker = PersistentAlertWorker(RuleStore(store.database), outbox)
+        self._alert_worker = PersistentAlertWorker(RuleStore(store.database), outbox, enrich_event=self._enrich_alert_quote)
         self._notifications_enabled = notifications_enabled or (lambda: False)
         self._oi_top_movers = oi_top_movers or (lambda: 5)
         token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -272,35 +283,121 @@ class BackendMonitor:
                 self._stop.wait(5)
 
     def _poll_options(self):
-        """Poll options concurrently while a single limiter controls request starts."""
-        refreshed = {}
-        in_flight = set()
+        """Finish a full rotation before repeating a contract, including after failures."""
+        scope, pending, round_ids, futures = {}, deque(), set(), {}
+        next_scope_refresh = 0
         with ThreadPoolExecutor(max_workers=self._option_workers, thread_name_prefix="option-http") as pool:
             while not self._stop.is_set():
                 try:
-                    scope = self.resolved_options()
-                    identifiers = {item["instrument_id"] for item in scope}
-                    refreshed = {key: value for key, value in refreshed.items() if key in identifiers}
-                    state = self.store.option_polling_state(identifiers)
-                    for identifier, value in state["refreshed"].items():
-                        refreshed.setdefault(identifier, _timestamp(value))
-                    available = [item for item in scope if item["instrument_id"] not in in_flight]
-                    while available and len(in_flight) < self._option_workers and not self._stop.is_set():
-                        item = _prioritized_contract(available, state, refreshed, datetime.now(UTC))
-                        available.remove(item)
-                        identifier = item["instrument_id"]
-                        in_flight.add(identifier)
-                        pool.submit(self._poll_one_option, item, refreshed, in_flight)
-                    if not in_flight:
-                        self._stop.wait(.25)
-                    else:
-                        self._stop.wait(.05)
+                    if time.monotonic() >= next_scope_refresh:
+                        scope = {item["instrument_id"]: item for item in self.resolved_options()}
+                        with self._lock:
+                            missing = set(scope) - self._option_coverage.keys()
+                        if missing:
+                            checkpoints = self.store.option_polling_coverage(missing)
+                            with self._lock:
+                                for identifier in missing:
+                                    self._option_coverage.setdefault(identifier, checkpoints.get(identifier, {}))
+                        pending = deque(identifier for identifier in pending if identifier in scope)
+                        if round_ids:
+                            # New contracts join this sweep; removed contracts leave it.
+                            pending.extend(sorted(set(scope) - round_ids))
+                            round_ids.update(scope)
+                        next_scope_refresh = time.monotonic() + .5
+                    for future in list(futures):
+                        if future.done():
+                            futures.pop(future)
+                            future.result()  # Surface unexpected failures instead of losing them.
+                    if not pending and not futures:
+                        now = datetime.now(UTC)
+                        with self._lock:
+                            if self._option_sweep_started_at is not None and round_ids:
+                                self._option_sweep_seconds = (now - self._option_sweep_started_at).total_seconds()
+                                self._option_completed_sweeps += 1
+                            self._option_sweep_started_at = now if scope else None
+                            coverage = dict(self._option_coverage)
+                        # Restart with never-checked and oldest contracts first.
+                        pending = deque(sorted(scope, key=lambda identifier: (
+                            _timestamp(coverage.get(identifier, {}).get("last_attempt_at")), identifier
+                        )))
+                        round_ids = set(scope)
+                    while pending and len(futures) < self._option_workers and not self._stop.is_set():
+                        identifier = pending.popleft()
+                        if identifier not in scope:
+                            continue
+                        with self._lock:
+                            self._option_in_flight[identifier] = datetime.now(UTC)
+                        futures[pool.submit(self._poll_one_option, scope[identifier])] = identifier
+                    with self._lock:
+                        self._option_sweep_remaining = len(pending) + len(futures)
+                    self._stop.wait(.05 if futures else .25)
                 except Exception as error:
                     with self._lock:
                         self._feeds["options"].update(state="unavailable", last_error=type(error).__name__)
                     self._stop.wait(2)
 
-    def _poll_one_option(self, item, refreshed, in_flight):
+    def _enrich_alert_quote(self, event):
+        """Fetch current quotes only for triggered alerts, never infer historical bid/ask."""
+        details = dict(event.trade_details)
+        if all(any(details.get(key) for key in aliases) for aliases in (
+            ("bid", "bid_price", "bidPrice"), ("ask", "ask_price", "askPrice"),
+            ("bid_size", "bidSize"), ("ask_size", "askSize"),
+        )):
+            return event
+        key = (event.asset_type, event.instrument_id)
+        with self._lock:
+            cached = self._alert_quote_cache.get(key)
+        if cached is not None and time.monotonic() - cached[0] < 10:
+            return replace(event, trade_details=event.trade_details + cached[1])
+        limiter = self._option_snapshot_limiter if event.asset_type == "option" else self._stock_snapshot_limiter
+        if not limiter.try_acquire():
+            return replace(event, trade_details=event.trade_details + (("quote_lookup", "Unavailable (quote request limit reached)"),))
+        fields = []
+        try:
+            response = self.client.get_option_snapshots([event.instrument_id]) if event.asset_type == "option" else self.client.validate_stock_symbol(event.instrument_id)
+            if response.status == 429:
+                limiter.pause(60)
+            if response.status != 200:
+                raise OSError("Quote request failed")
+            body = response.body
+            rows = body if isinstance(body, list) else body.get("data", body.get("result", [])) if isinstance(body, dict) else []
+            snapshot = next((item for item in rows if isinstance(item, dict) and item.get("symbol") == event.instrument_id), None)
+            if snapshot is None:
+                raise ValueError("Quote missing from response")
+            for name in ("bid", "ask", "bid_size", "ask_size"):
+                try:
+                    value = Decimal(str(snapshot.get(name)))
+                    if value.is_finite() and value >= 0:
+                        fields.append(("snapshot_" + name, format(value, "f")))
+                except (InvalidOperation, ValueError):
+                    pass
+            if not any(name in {"snapshot_bid", "snapshot_ask"} for name, _ in fields):
+                raise ValueError("Snapshot has no bid/ask")
+            quote_time = snapshot.get("quote_time")
+            if quote_time is not None:
+                try:
+                    observed = datetime.fromtimestamp(float(quote_time) / 1000, UTC)
+                    fields.append(("snapshot_quote_time", observed.isoformat()))
+                except (ValueError, TypeError, OverflowError, OSError):
+                    pass
+            fields.append(("snapshot_retrieved_at", datetime.now(UTC).isoformat()))
+            fields.append(("snapshot_source", f"Webull {event.asset_type} snapshot"))
+            try:
+                delay = Decimal(str(snapshot.get("delay_minutes")))
+                if delay.is_finite() and delay >= 0:
+                    fields.append(("snapshot_delay_minutes", format(delay, "f")))
+            except (InvalidOperation, ValueError):
+                pass
+        except Exception:
+            fields = [("quote_lookup", "Unavailable (quote lookup failed)")]
+        fields = tuple(fields)
+        with self._lock:
+            if len(self._alert_quote_cache) >= 2048:
+                self._alert_quote_cache = {key: value for key, value in self._alert_quote_cache.items() if time.monotonic() - value[0] < 10}
+            self._alert_quote_cache[key] = (time.monotonic(), fields)
+        return replace(event, trade_details=event.trade_details + fields)
+
+    def _poll_one_option(self, item):
         identifier = item["instrument_id"]
         try:
             if not self._option_limiter.acquire():
@@ -310,6 +407,7 @@ class BackendMonitor:
             with self._lock:
                 first = ("option", identifier) not in self._history
                 self._feeds["options"]["last_attempt_at"] = attempt
+                self._option_request_times.append(attempt_dt)
             source = ("restart_catchup" if self.store.has_ingestion_history("option", identifier) else "startup_history") if first else "polled"
             response = self.client.get_option_ticks(identifier)
             if response.status != 200:
@@ -319,10 +417,10 @@ class BackendMonitor:
             added = self.store.ingest("option", identifier, item["underlying"], ticks, metadata=item.get("metadata"), feed_metadata=envelope, source=source,
                                       on_append=lambda event: self._alert_worker.process_event(event, now=datetime.now(UTC)))
             coverage = {"state": "available_window", "received_ticks": len(ticks), "appended_ticks": added, "ingestion_mode": source,
-                        "last_attempt_at": attempt, "limit": 1200, "history_limit": "Latest available ticks only; provider exposes no tick history cursor or date parameters. Earlier history is unavailable through this endpoint.", "complete_history": False}
+                        "last_attempt_at": attempt, "limit": 1200, "history_limit": "Latest available ticks only; provider exposes no tick history cursor or date parameters. Earlier history is unavailable through this endpoint.", "complete_history": False, "last_success_at": attempt}
             self.store.record_coverage("option", identifier, coverage)
             with self._lock:
-                refreshed[identifier] = attempt_dt
+                self._option_coverage[identifier] = coverage
                 self._history[("option", identifier)] = coverage
                 self._feeds["options"].update(state="healthy" if ticks else "degraded", last_error=None)
                 if ticks:
@@ -330,15 +428,20 @@ class BackendMonitor:
         except Exception as error:
             message = str(error) if isinstance(error, OSError) and str(error).startswith("HTTP ") else type(error).__name__
             attempt = datetime.now(UTC).isoformat()
-            self.store.record_coverage("option", identifier, {"state": "failed", "last_attempt_at": attempt, "error": message, "complete_history": False})
             with self._lock:
-                refreshed[identifier] = _timestamp(attempt)
+                previous = self._option_coverage.get(identifier, {})
+                last_success = previous.get("last_success_at") or (previous.get("last_attempt_at") if previous.get("state") == "available_window" else None)
+            coverage = {"state": "failed", "last_attempt_at": attempt, "last_success_at": last_success, "error": message, "complete_history": False}
+            self.store.record_coverage("option", identifier, coverage)
+            with self._lock:
+                self._option_coverage[identifier] = coverage
                 self._feeds["options"].update(state="unavailable", last_error=message)
             if message in {"HTTP 429", "HTTP 401", "HTTP 403"}:
                 self._option_limiter.pause(60)
         finally:
             with self._lock:
-                in_flight.discard(identifier)
+                self._option_in_flight.pop(identifier, None)
+                self._option_last_progress_at = datetime.now(UTC)
 
     def _poll_premarket(self):
         """Persist one-minute PRE bars as clearly labeled summarized ticks."""
@@ -396,7 +499,7 @@ class BackendMonitor:
             contracts = self.resolved_options()
             missing = set(self.store.open_interest_missing((item["instrument_id"] for item in contracts), sample_date))
             pending = [item for item in contracts if item["instrument_id"] in missing]
-            limiter = SlidingWindowLimiter(self._option_rate_limit, 60, self._stop)
+            limiter = self._option_snapshot_limiter
             saved = 0
             failures = 0
             for start in range(0, len(pending), 20):
@@ -484,6 +587,59 @@ class BackendMonitor:
                 self._oi_snapshot_cache.pop(sample_date, None)
             return {"sample_date": sample_date, "requested": len(pending), "saved": saved, "remaining": remaining, "failed_batches": failures, "notification_queued": queued}
 
+    def _option_health(self, identifiers, now=None):
+        """Measure whole-universe coverage independently of the last successful request."""
+        now = now or datetime.now(UTC)
+        identifiers = set(identifiers)
+        expected = max(60, len(identifiers) * 60 / self._option_rate_limit)
+        with self._lock:
+            coverage = {identifier: self._option_coverage.get(identifier, {}) for identifier in identifiers}
+            in_flight = dict(self._option_in_flight)
+            requests = list(self._option_request_times)
+            sweep_start = self._option_sweep_started_at
+            sweep_seconds = self._option_sweep_seconds
+            sweeps = self._option_completed_sweeps
+            remaining = self._option_sweep_remaining
+            progress = self._option_last_progress_at
+        successes = {
+            identifier: _timestamp(value.get("last_success_at") or
+                (value.get("last_attempt_at") if value.get("state") == "available_window" else None))
+            for identifier, value in coverage.items()
+        }
+        unknown = sum(value == datetime.min.replace(tzinfo=UTC) for value in successes.values())
+        oldest = min(successes, key=lambda identifier: (successes[identifier], identifier)) if successes else None
+        oldest_time = successes.get(oldest)
+        age = max(0, (now - oldest_time).total_seconds()) if oldest_time and oldest_time.year > 1 else None
+        elapsed = max(0, (now - sweep_start).total_seconds()) if sweep_start else None
+        # Allow one quota window and bounded HTTP/ingestion work before flagging a stall.
+        stalled = sum((now - started).total_seconds() > 150 for started in in_flight.values())
+        failed = sum(value.get("state") == "failed" for value in coverage.values())
+        warnings = []
+        if unknown:
+            warnings.append(f"{unknown} contracts have no successful poll recorded")
+        if age is not None and age > expected * 1.5 + 30:
+            warnings.append("Some contracts are overdue for polling")
+        if elapsed is not None and elapsed > expected * 1.5 + 30:
+            warnings.append("The current full sweep is behind schedule")
+        if stalled:
+            warnings.append(f"{stalled} polling workers have stalled")
+        if failed:
+            warnings.append(f"{failed} contracts failed their latest poll")
+        return {
+            "oldest_contract": oldest,
+            "oldest_success_at": oldest_time.isoformat() if oldest_time and oldest_time.year > 1 else None,
+            "oldest_success_age_seconds": round(age, 1) if age is not None else None,
+            "unpolled_contracts": unknown, "failed_contracts": failed,
+            "requests_last_minute": sum(0 <= (now - value).total_seconds() < 60 for value in requests),
+            "in_flight_requests": len(in_flight), "stalled_workers": stalled,
+            "completed_sweeps": sweeps, "sweep_remaining_contracts": remaining,
+            "last_sweep_seconds": round(sweep_seconds, 1) if sweep_seconds is not None else None,
+            "current_sweep_elapsed_seconds": round(elapsed, 1) if elapsed is not None else None,
+            "last_progress_at": progress.isoformat() if progress else None,
+            "coverage_warning": "; ".join(warnings) or None,
+            "full_tick_windows": sum(value.get("received_ticks", 0) >= 1200 for value in coverage.values()),
+        }
+
     def status(self):
         settings = self.store.settings()
         contracts = self.resolved_options()
@@ -502,6 +658,9 @@ class BackendMonitor:
             if key == "options":
                 feed.update(rate_limit_per_minute=self._option_rate_limit, concurrent_workers=self._option_workers,
                             effective_cycle_seconds=max(60, count * 60 / self._option_rate_limit))
+                feed.update(self._option_health(active_options))
+                if feed["coverage_warning"] and feed["state"] == "healthy":
+                    feed["state"] = "degraded"
         active = {("stock", s) for s in active_stocks} | {("option", c["instrument_id"]) for c in contracts}
         completed = len(active & history.keys())
         return {"state": "running" if self.client is not None and not self._stop.is_set() else "stopped",
@@ -518,6 +677,16 @@ class SlidingWindowLimiter:
     def __init__(self, limit, seconds, stop):
         self.limit, self.seconds, self.stop = limit, seconds, stop
         self._starts, self._lock, self._paused_until = deque(), Lock(), 0.0
+
+    def try_acquire(self):
+        with self._lock:
+            now = time.monotonic()
+            while self._starts and self._starts[0] <= now - self.seconds:
+                self._starts.popleft()
+            if self.stop.is_set() or now < self._paused_until or len(self._starts) >= self.limit:
+                return False
+            self._starts.append(now)
+            return True
 
     def acquire(self):
         while not self.stop.is_set():
@@ -545,37 +714,6 @@ def _timestamp(value):
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except (TypeError, ValueError):
         return datetime.min.replace(tzinfo=UTC)
-
-
-def _prioritized_contract(contracts, state, refreshed, now):
-    activity = state["activity"]
-    active = sorted(activity, key=lambda key: (activity[key]["count"], activity[key]["latest"] or ""), reverse=True)
-    top = set(active[:ceil(len(active) * .05)])
-
-    def rank(item):
-        identifier = item["instrument_id"]
-        last = refreshed.get(identifier, datetime.min.replace(tzinfo=UTC))
-        age = (now - last).total_seconds()
-        stale = age > 60
-        if stale and identifier in top:
-            tier = 0
-        elif stale and _round_near_money(item, state["underlying_prices"].get(item["underlying"])):
-            tier = 1
-        else:
-            tier = 2
-        return tier, -age, identifier
-    return min(contracts, key=rank)
-
-
-def _round_near_money(contract, underlying_price):
-    try:
-        price, strike = Decimal(str(underlying_price)), Decimal(str(contract.get("strike") or contract.get("metadata", {}).get("strike_price")))
-    except (InvalidOperation, TypeError, ValueError):
-        return False
-    if price <= 0 or strike < price * Decimal("0.5") or strike > price * Decimal("1.5"):
-        return False
-    increment = Decimal("1") if price <= 10 else Decimal("5") if price <= 100 else Decimal(floor(price / 100) * 10)
-    return increment > 0 and strike % increment == 0
 
 
 def open_interest_movers(contracts, snapshots, catalog, limit=5):

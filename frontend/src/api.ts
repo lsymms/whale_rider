@@ -110,6 +110,17 @@ export interface FeedActivity {
   requestedContracts?: number | null;
   polledContracts?: number | null;
   effectiveCycleSeconds?: number | null;
+  oldestContract?: string | null;
+  oldestSuccessAgeSeconds?: number | null;
+  unpolledContracts?: number | null;
+  failedContracts?: number | null;
+  requestsLastMinute?: number | null;
+  stalledWorkers?: number | null;
+  completedSweeps?: number | null;
+  sweepRemainingContracts?: number | null;
+  lastSweepSeconds?: number | null;
+  currentSweepElapsedSeconds?: number | null;
+  coverageWarning?: string | null;
 }
 export interface IngestionStatus {
   historyDescription?: string;
@@ -289,6 +300,19 @@ function safeFeedActivity(value: unknown): FeedActivity {
   if (requestedContracts !== null) activity.requestedContracts = requestedContracts;
   if (polledContracts !== null) activity.polledContracts = polledContracts;
   if (effectiveCycleSeconds !== null) activity.effectiveCycleSeconds = effectiveCycleSeconds;
+  if ("coverage_warning" in raw) {
+    activity.oldestContract = safeMarketSymbol(raw.oldest_contract);
+    activity.oldestSuccessAgeSeconds = number(raw.oldest_success_age_seconds);
+    activity.unpolledContracts = number(raw.unpolled_contracts);
+    activity.failedContracts = number(raw.failed_contracts);
+    activity.requestsLastMinute = number(raw.requests_last_minute);
+    activity.stalledWorkers = number(raw.stalled_workers);
+    activity.completedSweeps = number(raw.completed_sweeps);
+    activity.sweepRemainingContracts = number(raw.sweep_remaining_contracts);
+    activity.lastSweepSeconds = number(raw.last_sweep_seconds);
+    activity.currentSweepElapsedSeconds = number(raw.current_sweep_elapsed_seconds);
+    activity.coverageWarning = typeof raw.coverage_warning === "string" ? raw.coverage_warning : null;
+  }
   return activity;
 }
 function safeIngestionStatus(value: unknown): IngestionStatus {

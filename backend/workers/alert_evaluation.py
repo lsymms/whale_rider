@@ -1,12 +1,13 @@
 """Offline bridge from normalized journal records to persistent alerts and outbox items."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import os
 import re
 from uuid import NAMESPACE_URL, uuid5
+from typing import Callable
 
 from backend.domain.alerts import AlertEngine, AlertOutcome, AlertRule, MarketEvent, RuleTemplate
 from backend.domain.market import EventKind, Journal, NormalizedMarketEvent
@@ -26,12 +27,13 @@ class EvaluationResult:
 
 
 class PersistentAlertWorker:
-    """Loads immutable active rules; it never invokes a network transport itself."""
+    """Evaluate active rules, with optional quote enrichment only for triggered alerts."""
 
-    def __init__(self, rules: RuleStore, outbox: SqliteOutbox, engine: AlertEngine | None = None) -> None:
+    def __init__(self, rules: RuleStore, outbox: SqliteOutbox, engine: AlertEngine | None = None, *, enrich_event: Callable[[NormalizedMarketEvent], NormalizedMarketEvent] | None = None) -> None:
         self._rules = rules
         self._outbox = outbox
         self._engine = engine or AlertEngine()
+        self._enrich_event = enrich_event
 
     def process_replay(self, journal: Journal, *, after_offset: int = 0, now: datetime) -> tuple[EvaluationResult, ...]:
         return tuple(result for event in journal.replay(after_offset=after_offset) for result in self.process_event(event, now=now))
@@ -40,6 +42,7 @@ class PersistentAlertWorker:
         if event.kind is not EventKind.EXECUTION:
             return (EvaluationResult("", event.offset, None, None, skipped_reason=f"{event.kind.value}_not_evaluable"),)
         results: list[EvaluationResult] = []
+        notification_event = None
         for stored in self._rules.list():
             if stored.state != "active" or (stored.paused_until is not None and stored.paused_until > now):
                 results.append(EvaluationResult(stored.rule_id, event.offset, None, None, "rule_inactive"))
@@ -55,6 +58,14 @@ class PersistentAlertWorker:
             if not outcome.triggered or outcome.enrichment_only:
                 results.append(EvaluationResult(stored.rule_id, event.offset, outcome, None))
                 continue
+            if notification_event is None:
+                notification_event = event
+                if self._enrich_event is not None:
+                    try:
+                        notification_event = self._enrich_event(event)
+                    except Exception:
+                        # A quote outage must never suppress an otherwise valid trade alert.
+                        notification_event = replace(event, trade_details=event.trade_details + (("quote_lookup", "Unavailable (lookup failed)"),))
             event_identity = event.provenance.provider_event_id or event.offset or event.provenance.payload_hash
             idempotency = f"alert:{stored.rule_id}:{stored.revision}:{event.provenance.source}:{event_identity}"
             notification = Notification(
@@ -62,7 +73,7 @@ class PersistentAlertWorker:
                 idempotency_key=idempotency,
                 kind=DeliveryKind.ALERT,
                 destination_id=destination,
-                text=render_alert(stored, event, outcome),
+                text=render_alert(stored, notification_event, outcome),
                 created_at=now,
                 expires_at=now + expiry,
             )
@@ -143,7 +154,50 @@ def render_alert(stored: StoredRule, event: NormalizedMarketEvent, outcome: Aler
         f"*Retrieved:* {escape_markdown(retrieved_text)}",
         f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(event.provenance.received_at - event.event_time))}",
     ))
+    lines.extend(_trade_details(event))
     return "\n".join(lines)
+
+
+
+def _trade_details(event: NormalizedMarketEvent) -> list[str]:
+    """Append explicit provider values without inferring quotes or condition meanings."""
+    details = dict(event.trade_details)
+    fields = [
+        ("Instrument", event.instrument_id),
+        ("Quantity unit", event.quantity_unit or "Unavailable"),
+        ("Multiplier", _plain_number(event.price_multiplier) if event.price_multiplier is not None else "Unavailable"),
+    ]
+    consumed = set()
+    for label, aliases in (
+        ("Bid", ("bid", "bid_price", "bidPrice")),
+        ("Ask", ("ask", "ask_price", "askPrice")),
+        ("Bid size", ("bid_size", "bidSize")),
+        ("Ask size", ("ask_size", "askSize")),
+        ("Conditions", ("conditions", "condition", "trade_conditions", "tradeConditions")),
+        ("Exchange", ("exchange", "exchange_code", "exchangeCode")),
+    ):
+        present = [key for key in aliases if details.get(key) not in (None, "")]
+        snapshot_key = {"Bid": "snapshot_bid", "Ask": "snapshot_ask", "Bid size": "snapshot_bid_size", "Ask size": "snapshot_ask_size"}.get(label)
+        if present:
+            fields.append((label, "; ".join(details[key] for key in present)))
+        elif snapshot_key and snapshot_key in details:
+            value = details[snapshot_key]
+            if label in {"Bid", "Ask"}:
+                value = "$" + value
+            fields.append((f"{label} (current quote)", value))
+        else:
+            fields.append((label, "Unavailable"))
+        consumed.update(present)
+    if any(key.startswith("snapshot_") for key in details):
+        fields.append(("Quote context", "Current market quote, not the quote at execution"))
+        if "snapshot_source" in details:
+            fields.append(("Quote source", details["snapshot_source"]))
+        consumed.update(key for key in details if key.startswith("snapshot_"))
+    # These aliases already appear in the existing trade summary.
+    consumed.update({"symbol", "timestamp", "time", "size", "volume", "multiplier", "type", "event_type"})
+    fields.extend((key.replace("_", " ").capitalize(), value) for key, value in details.items() if key not in consumed)
+    fields.append(("Source", f"{event.provenance.source} ({event.provenance.source_mode.value})"))
+    return [f"*{escape_markdown(label)}:* {escape_markdown(value)}" for label, value in fields]
 
 
 def _option_description(instrument_id: str, underlying: str) -> str:
@@ -203,6 +257,16 @@ def render_test_alert(retrieved_at: datetime) -> str:
         f"*Observed:* {escape_markdown(_timestamp(observed))}",
         f"*Retrieved:* {escape_markdown(_timestamp(retrieved))}",
         f"*Observed\-to\-retrieved delay:* {escape_markdown(_duration(retrieved_at - (retrieved_at - timedelta(seconds=1, milliseconds=234))))}",
+        "*Instrument:* GME261009C00025000",
+        "*Quantity unit:* contracts",
+        "*Multiplier:* 100",
+        f"*Bid:* {escape_markdown('24.95')}",
+        f"*Ask:* {escape_markdown('25.05')}",
+        "*Bid size:* 100",
+        "*Ask size:* 200",
+        "*Conditions:* Unavailable",
+        "*Exchange:* Unavailable",
+        f"*Source:* {escape_markdown('delivery test (sample data)')}",
     ))
 
 

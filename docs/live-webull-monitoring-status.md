@@ -49,3 +49,21 @@ Last updated: 2026-09-16
 
 - Monitoring is read-only. No Webull order, preview, cancellation, or account-write endpoint is used.
 - Secrets, account values, raw provider payloads, and signed request data must not be written to this file.
+
+
+## Full option polling coverage ? December 1, 2026
+
+The option scheduler now completes a full rotation before repeating any contract. It starts with never-checked and oldest checkpoints after restart, admits newly discovered contracts into the current sweep, drops removed contracts from the pending queue, and gives failed requests one turn per sweep. Six HTTP workers share the existing rolling limit of 55 request starts per minute in production (27 in sandbox). No quantity, activity, or strike filter changes the order.
+
+Scheduling loads only the small persisted coverage records when the watched scope changes. It no longer scans trade activity or underlying-price history between batches. Each successful request still ingests the latest available tick window, including restart catch-up, through persistent ingestion receipts to suppress repeats.
+
+The ingestion status and settings feed rows now show requests in the last minute, the actual last sweep duration, contracts remaining in the current sweep, and the oldest successfully checked contract. Unknown coverage, failed polls, overdue sweeps, and stalled workers produce a coverage warning. A successful request alone no longer makes incomplete coverage healthy. With 982 contracts, the configured production cap implies a nominal full sweep of about 18 minutes; actual durations include HTTP and storage work. The 1,200-tick response window can fill before a revisit, so polling does not guarantee complete capture of high-volume contracts.
+
+Webull's current [Data Streaming API documentation](https://developer.webull.com/apis/docs/market-data-api/data-streaming-api/) lists US stocks, ETFs, futures, crypto, and event contracts as supported categories; options are absent. The installed SDK's `US_OPTION` enum does not establish streaming availability. Option streaming has therefore not been enabled or represented as verified; a separate provider or explicit confirmation from Webull is needed before changing transport.
+
+
+### Quote enrichment for trade alerts
+
+Trade ticks can omit bid/ask entirely. When an execution triggers an alert, the monitor now requests a stock or option snapshot for that instrument. Notifications append bid/ask and sizes as **current quote** fields. Quote timestamps and delay remain available internally but are omitted from the notification; the existing execution Observed, Retrieved, and delay fields remain in place. Current snapshots are not historical quotes at the execution time; direct execution quote fields retain their original labels. Missing conditions and execution exchanges are not inferred from snapshot or contract-listing metadata.
+
+Quote lookups run only for triggered alerts and reuse a ten-second cache per instrument. Option lookups share the snapshot endpoint quota with open-interest collection, separately from the tick polling quota. A failed or rate-limited lookup leaves the trade alert deliverable with an explicit lookup status.

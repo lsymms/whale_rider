@@ -51,7 +51,7 @@ def test_option_alert_includes_contract_ticker_and_underlying(tmp_path: Path) ->
     assert "*Observed:* 09/15/2026 10:30:00\\.000 AM EDT" in result[0].notification.text
     assert "*Retrieved:* 09/15/2026 10:31:01\\.234 AM EDT" in result[0].notification.text
     assert "*Observed\\-to\\-retrieved delay:* 1m 1\\.234s" in result[0].notification.text
-    fields = result[0].notification.text.splitlines()[3:]
+    fields = result[0].notification.text.splitlines()[3:10]
     assert [line.split(":", 1)[0] for line in fields] == ["*Ticker", "*💰 Notional", "*Volume × price", "*Side", "*Observed", "*Retrieved", "*Observed\\-to\\-retrieved delay"]
 
 
@@ -111,7 +111,7 @@ def test_delivery_test_uses_the_alert_notification_format() -> None:
     assert "*Side:* 🟢 Buy" in text
     assert "*💰 Notional: $250,000\\.00*" in text
     assert "*Observed\\-to\\-retrieved delay:* 1\\.234s" in text
-    fields = text.splitlines()[3:]
+    fields = text.splitlines()[3:10]
     assert [line.split(":", 1)[0] for line in fields] == ["*Ticker", "*💰 Notional", "*Volume × price", "*Side", "*Observed", "*Retrieved", "*Observed\\-to\\-retrieved delay"]
 
 
@@ -154,3 +154,39 @@ def test_gap_and_paused_rules_never_enqueue(tmp_path: Path) -> None:
     paused = worker.process_event(event, now=NOW)
     assert paused[0].skipped_reason == "rule_inactive"
     assert outbox.lease_next(NOW) is None
+
+
+def test_trade_details_survive_webull_normalization_and_follow_existing_fields(tmp_path: Path) -> None:
+    from backend.adapters.webull.market import normalize_webull_tick
+    from backend.workers.telegram_markdown import escape_markdown
+
+    for asset, instrument in (("stock", "NVDA"), ("option", "NVDA261002C00100000")):
+        db = database(tmp_path / asset)
+        RuleStore(db).create("details", {**rule(), "asset_type": asset, "minimum_notional": "1"})
+        event = normalize_webull_tick(
+            {"symbol": "NVDA", "time": NOW.isoformat(), "volume": "10000", "price": "100",
+             "multiplier": "100", "bid": "99.995", "ask": "100.005", "bid_size": 0,
+             "ask_size": 12, "condition": ["A", "B"], "exchange": "X_[Q]",
+             "sequence": 123, "extra": {"flag": True}},
+            asset_type=asset, received_at=NOW, source_mode=SourceMode.POLLED,
+            instrument_id=instrument,
+        )
+        result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(event, now=NOW)
+        text = result[0].notification.text
+        assert text.index("*Bid:*") > text.index("retrieved delay:*")
+        for expected in ("*Bid:* 99.995", "*Ask:* 100.005", "*Bid size:* 0",
+                         '*Conditions:* ["A", "B"]', "*Exchange:* X_[Q]",
+                         '*Extra:* {"flag": true}', "*Sequence:* 123"):
+            label, value = expected.split(":* ", 1)
+            assert label + ":* " + escape_markdown(value) in text
+        assert f"*Instrument:* {instrument}" in text
+        assert "*Source:* webull" in text
+
+
+def test_missing_trade_details_are_explicit(tmp_path: Path) -> None:
+    db = database(tmp_path)
+    RuleStore(db).create("details", rule())
+    result = PersistentAlertWorker(RuleStore(db), SqliteOutbox(db)).process_event(stock_event(), now=NOW)
+    text = result[0].notification.text
+    for label in ("Bid", "Ask", "Conditions", "Exchange"):
+        assert f"*{label}:* Unavailable" in text

@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+import json
 from threading import RLock
 from typing import Mapping
 
@@ -83,6 +84,7 @@ class NormalizedMarketEvent:
     gap_reason: str | None = None
     offset: int | None = None
     corrected_offset: int | None = None
+    trade_details: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.instrument_id or not self.underlying:
@@ -124,7 +126,7 @@ class NormalizedMarketEvent:
 
 
 def normalize_execution(payload: Mapping[str, object], provenance: Provenance) -> NormalizedMarketEvent:
-    """Validate provider-shaped data while preserving no raw payload values outside the event."""
+    """Validate executions and preserve provider trade details as immutable display values."""
     asset_type = str(payload.get("asset_type", ""))
     unit = "shares" if asset_type == "stock" else "contracts" if asset_type == "option" else ""
     raw_time = payload.get("event_time")
@@ -147,6 +149,12 @@ def normalize_execution(payload: Mapping[str, object], provenance: Provenance) -
         price=_decimal(payload.get("price"), "price"),
         price_multiplier=None if multiplier is None else _decimal(multiplier, "price_multiplier"),
         side=side,
+        trade_details=tuple(
+            (str(key), json.dumps(value, ensure_ascii=False, default=str) if isinstance(value, (list, dict, tuple)) else str(value))
+            for key, value in payload.items()
+            if key not in {"instrument_id", "underlying", "asset_type", "event_time", "quantity", "quantity_unit", "price", "price_multiplier", "side"}
+            and value is not None
+        ),
     )
 
 

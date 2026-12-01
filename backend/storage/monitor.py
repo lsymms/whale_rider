@@ -78,6 +78,16 @@ class MonitorStore:
         with closing(self.database.connect()) as db, db:
             db.execute("INSERT INTO monitor_coverage VALUES(?,?,?) ON CONFLICT(asset_type,instrument) DO UPDATE SET value_json=excluded.value_json", (asset, instrument, json.dumps(value)))
 
+    def option_polling_coverage(self, instruments):
+        """Load restart checkpoints without scanning or decoding stored trades."""
+        identifiers = set(instruments)
+        if not identifiers:
+            return {}
+        with closing(self.database.connect()) as db:
+            return {row["instrument"]: json.loads(row["value_json"]) for row in db.execute(
+                "SELECT instrument,value_json FROM monitor_coverage WHERE asset_type='option'"
+            ) if row["instrument"] in identifiers}
+
     def option_polling_state(self, instruments):
         """Return persisted activity, refresh, and underlying-price inputs for polling priority."""
         identifiers = list(dict.fromkeys(instruments))

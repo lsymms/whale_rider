@@ -24,7 +24,13 @@ export function feedRows(status: IngestionStatus | null): IngestionRow[] {
     const row = detail(name, feed);
     const coverage = feed.requestedContracts !== null && feed.requestedContracts !== undefined ? ` / coverage ${feed.polledContracts ?? 0}/${feed.requestedContracts}` : "";
     const delay = feed.effectiveCycleSeconds !== null && feed.effectiveCycleSeconds !== undefined ? ` / poll ${feed.effectiveCycleSeconds}s` : "";
-    return { ...row, detail: `${row.detail}${coverage}${delay}` };
+    const duration = (seconds: number) => seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds)}s`;
+    const throughput = feed.requestsLastMinute != null ? ` / ${feed.requestsLastMinute} requests in last minute` : "";
+    const sweep = feed.lastSweepSeconds != null ? ` / last sweep ${duration(feed.lastSweepSeconds)}` : "";
+    const progress = feed.sweepRemainingContracts != null ? ` / ${feed.sweepRemainingContracts} remaining this sweep` : "";
+    const oldest = feed.oldestContract ? ` / oldest ${feed.oldestContract}: ${feed.oldestSuccessAgeSeconds != null ? duration(feed.oldestSuccessAgeSeconds) + " since successful poll" : "never polled successfully"}` : "";
+    const warning = feed.coverageWarning ? ` / WARNING: ${feed.coverageWarning}` : "";
+    return { ...row, detail: `${row.detail}${coverage}${delay}${throughput}${sweep}${progress}${oldest}${warning}` };
   };
   return [visible("Stock polling", status.stock), visible("Option polling", status.options)];
 }
